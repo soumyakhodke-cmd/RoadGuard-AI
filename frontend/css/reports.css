@@ -1,0 +1,14 @@
+.reports-panel{overflow:hidden}
+.filters-toolbar{display:flex;align-items:end;gap:9px;flex-wrap:wrap;padding:15px;border-bottom:1px solid #edf0f4}
+.filter-item{display:grid;gap:6px;min-width:105px}
+.filter-item label{font-size:8px;color:#8793a5;font-weight:600}
+.filter-item input,.filter-item select{height:32px;min-width:105px;border:1px solid #e3e8ef;border-radius:5px;background:#fff;padding:0 9px;color:#5d6a7f;font-size:9px;outline:none}
+.filter-item input:focus,.filter-item select:focus{border-color:#8ca9ed;box-shadow:0 0 0 2px #4778e81a}
+.filter-item input::placeholder{color:#aab2be}
+.filter-button{height:32px;padding:0 12px;font-size:9px}
+.clear-filters{height:32px;padding:0 5px;border:0;background:transparent;color:#8390a2;font-size:9px}
+.clear-filters:hover{color:#4778e8}
+.reports-table-wrap{min-height:170px}
+.reports-table-wrap th{padding-top:14px;padding-bottom:14px}
+.report-status{display:inline-block;background:#f2f5f9;color:#65748a;padding:4px 7px;border-radius:10px;font-size:8px}
+.table-footer{border-top:1px solid #edf0f4;padding:11px 15px;color:#919cad;font-size:9px}

@@ -1,0 +1,50 @@
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Python virtual environments and test artifacts
+.venv/
+**/.venv/
+venv/
+env/
+.pytest_cache/
+**/.pytest_cache/
+.coverage
+htmlcov/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# SQLite databases and local runtime data
+*.sqlite
+*.sqlite3
+*.db
+backend/data/
+backend/data/reports/
+
+# Temporary files, logs, and generated output
+*.tmp
+*.log
+*.bak
+dist/
+build/
+node_modules/
+**/node_modules/
+datasets/
+dataset/
+training/datasets/
+training/runs/
+runs/
+
+# Local model exports in the auxiliary model directory. The trained app model
+# at backend/app/ml/best.pt is intentionally included in the repository.
+model/*.pt
+model/*.onnx
+
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
