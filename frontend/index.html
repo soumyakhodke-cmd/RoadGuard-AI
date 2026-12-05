@@ -20,18 +20,19 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#dashboard" aria-label="RoadGuard AI dashboard">
+      <a class="brand" id="dashboard" href="#dashboard" data-go="dashboard" aria-label="RoadGuard AI dashboard">
         <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 3h6l2.2 7.3 5.5 3.2v5l-5.5 3.2L19 29h-6l-2.2-7.3-5.5-3.2v-5l5.5-3.2L13 3Z"/><path d="m12.5 17 2.2 2.2 4.8-5"/></svg></span>
         <span class="brand-copy"><strong>RoadGuard</strong><small>FIELD INTELLIGENCE</small></span>
       </a>
       <div class="nav-caption">WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="nav-link active" data-section="dashboard"><span class="nav-icon">▦</span>Dashboard</button>
-        <button class="nav-link" data-section="camera"><span class="nav-icon">◉</span>Live detection <span class="nav-live-dot"></span></button>
-        <button class="nav-link" data-section="map"><span class="nav-icon">⌖</span>Road damage map</button>
-        <button class="nav-link" data-section="reports"><span class="nav-icon">▤</span>Reports</button>
+        <button class="nav-link active" data-section="dashboard" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/></svg></span>Dashboard</button>
+        <button class="nav-link" data-section="camera"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/><path d="m8 6 1.2-2h5.6L16 6"/></svg></span>Live detection <span class="nav-live-dot"></span></button>
+        <button class="nav-link" data-section="map"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>Road damage map</button>
+        <button class="nav-link" data-section="reports"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>Reports</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="connection-card">
@@ -42,9 +43,9 @@
       </div>
     </aside>
 
-    <main class="main-shell">
+    <main class="main-shell" id="mainContent" tabindex="-1">
       <header class="topbar">
-        <button class="mobile-menu" id="mobileMenu" aria-label="Open navigation">☰</button>
+        <button class="mobile-menu" id="mobileMenu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <div class="breadcrumb"><span>Operations</span><b>/</b><strong id="pageTitle">Dashboard</strong></div>
         <div class="topbar-right">
           <span class="live-status"><span class="pulse-dot" id="wsDot"></span><span id="wsStatus">Connecting</span></span>
@@ -55,7 +56,7 @@
       <div class="page-content">
         <section class="page-section active" id="section-dashboard" aria-labelledby="dashboardTitle">
           <div class="page-heading">
-            <div><p class="eyebrow">NETWORK OVERVIEW</p><h1 id="dashboardTitle">Good day, team <span class="heading-wave">✳</span></h1><p class="subheading">A live view of road condition reports across your network.</p></div>
+            <div><p class="eyebrow">NETWORK OVERVIEW</p><h1 id="dashboardTitle">Road condition intelligence <span class="heading-wave">✳</span></h1><p class="subheading">A live view of road damage reports received by your network.</p></div>
             <button class="button button-secondary" id="refreshDashboard"><span>↻</span> Refresh data</button>
           </div>
           <div class="metric-grid" id="metricGrid" aria-live="polite">
@@ -113,11 +114,12 @@
 
         <section class="page-section" id="section-reports" aria-labelledby="reportsTitle">
           <div class="page-heading"><div><p class="eyebrow">REPORT REGISTER</p><h1 id="reportsTitle">Road reports</h1><p class="subheading">Review and filter reports stored by the backend.</p></div><button class="button button-secondary" id="refreshReports">↻ Refresh reports</button></div>
-          <section class="panel reports-panel"><div class="filters-toolbar"><div class="filter-item"><label for="reportDamageFilter">Damage type</label><select id="reportDamageFilter"><option value="">All types</option><option value="pothole">Pothole</option><option value="crack">Crack</option></select></div><div class="filter-item"><label for="reportSeverityFilter">Severity</label><select id="reportSeverityFilter"><option value="">All severities</option><option value="minor">Minor</option><option value="moderate">Moderate</option><option value="severe">Severe</option></select></div><div class="filter-item"><label for="reportStatusFilter">Status</label><input id="reportStatusFilter" type="text" placeholder="Any status" maxlength="30"></div><div class="filter-item"><label for="reportStartDate">From</label><input id="reportStartDate" type="date"></div><div class="filter-item"><label for="reportEndDate">To</label><input id="reportEndDate" type="date"></div><button class="button button-primary filter-button" id="applyReportFilters">Apply filters</button><button class="clear-filters" id="clearReportFilters">Clear</button></div><div class="table-wrap reports-table-wrap"><table><thead><tr><th>REPORT ID</th><th>DAMAGE TYPE</th><th>CONFIDENCE</th><th>SEVERITY</th><th>LOCATION</th><th>REPORTED</th><th>STATUS</th></tr></thead><tbody id="reportRows"><tr><td colspan="7" class="table-state">Loading reports…</td></tr></tbody></table></div><div class="table-footer"><span id="reportCount">Loading reports…</span></div><div class="panel-error" id="reportsError" hidden></div></section>
+          <section class="panel reports-panel"><div class="filters-toolbar"><div class="filter-item"><label for="reportDamageFilter">Damage type</label><select id="reportDamageFilter"><option value="">All types</option><option value="pothole">Pothole</option><option value="crack">Crack</option></select></div><div class="filter-item"><label for="reportSeverityFilter">Severity</label><select id="reportSeverityFilter"><option value="">All severities</option><option value="minor">Minor</option><option value="moderate">Moderate</option><option value="severe">Severe</option></select></div><div class="filter-item"><label for="reportStatusFilter">Status</label><input id="reportStatusFilter" type="text" placeholder="Any status" maxlength="30"></div><div class="filter-item"><label for="reportStartDate">From</label><input id="reportStartDate" type="date"></div><div class="filter-item"><label for="reportEndDate">To</label><input id="reportEndDate" type="date"></div><button class="button button-primary filter-button" id="applyReportFilters">Apply filters</button><button class="clear-filters" id="clearReportFilters">Clear</button></div><div class="table-wrap reports-table-wrap"><table><thead><tr><th>IMAGE</th><th>REPORT ID</th><th>DAMAGE TYPE</th><th>CONFIDENCE</th><th>SEVERITY</th><th>LOCATION</th><th>REPORTED</th><th>STATUS</th></tr></thead><tbody id="reportRows"><tr class="table-empty-row"><td colspan="8" class="table-state">Loading reports…</td></tr></tbody></table></div><div class="table-footer"><span id="reportCount">Loading reports…</span></div><div class="panel-error" id="reportsError" hidden></div></section>
         </section>
       </div>
       <footer class="app-footer"><span>RoadGuard AI <span>·</span> Road condition intelligence</span><span>Data refreshed from connected backend</span></footer>
     </main>
   </div>
+  <button class="nav-scrim" id="navScrim" type="button" aria-label="Close navigation" hidden></button>
 </body>
 </html>

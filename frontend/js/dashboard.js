@@ -16,8 +16,10 @@ function reportRow(report) {
     ['severity', report.severity || '—', 'severity-chip'],
     ['time', formatDate(report.created_at), ''],
   ];
+  const labels = { id: 'Report', category: 'Category', severity: 'Severity', time: 'Reported' };
   for (const [type, text, className] of fields) {
     const cell = document.createElement('td');
+    cell.dataset.label = labels[type];
     if (type === 'category') {
       const dot = document.createElement('i'); dot.className = `damage-icon ${category.toLowerCase()}`;
       cell.append(dot, document.createTextNode(text));
