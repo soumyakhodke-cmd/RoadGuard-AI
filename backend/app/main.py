@@ -48,3 +48,5 @@ app.include_router(health_router)
 app.include_router(ml_router)
 app.include_router(reports_router)
 app.include_router(websocket_router)
+# Mount the frontend last so it cannot shadow API, docs, media, or WebSocket routes.
+app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")

@@ -14,6 +14,9 @@ class Settings:
     def __init__(self) -> None:
         self.app_name = os.getenv("ROADGUARD_APP_NAME", "RoadGuard AI")
         self.database_url = os.getenv("ROADGUARD_DATABASE_URL", DEFAULT_DATABASE_URL)
+        self.frontend_dir = Path(
+            os.getenv("ROADGUARD_FRONTEND_DIR", str(PROJECT_ROOT / "frontend"))
+        ).expanduser().resolve()
         self.model_path = Path(
             os.getenv(
                 "ROADGUARD_MODEL_PATH",

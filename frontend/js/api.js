@@ -1,5 +1,7 @@
 const configuredBase = window.ROADGUARD_API_BASE;
-export const API_BASE = (configuredBase || `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '127.0.0.1' : window.location.hostname}:8000`).replace(/\/$/, '');
+const isLocalFrontendServer = window.location.port === '5500';
+const localBackendBase = `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//127.0.0.1:8000`;
+export const API_BASE = (configuredBase || (isLocalFrontendServer ? localBackendBase : window.location.origin)).replace(/\/$/, '');
 export const WS_BASE = API_BASE.replace(/^http/, 'ws');
 
 async function request(path, options = {}) {
