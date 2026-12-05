@@ -13,12 +13,12 @@ function locationError(error) {
 }
 
 function displayPosition(position) {
-  latitude.textContent = position.coords.latitude.toFixed(6);
-  longitude.textContent = position.coords.longitude.toFixed(6);
-  accuracy.textContent = Number.isFinite(position.coords.accuracy)
+  if (latitude) latitude.textContent = position.coords.latitude.toFixed(6);
+  if (longitude) longitude.textContent = position.coords.longitude.toFixed(6);
+  if (accuracy) accuracy.textContent = Number.isFinite(position.coords.accuracy)
     ? `±${Math.round(position.coords.accuracy)} m`
     : 'Unavailable';
-  message.textContent = 'Current device location received. A fresh location will be requested when you submit a report.';
+  if (message) message.textContent = 'Current device location received.';
   return {
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
@@ -29,17 +29,17 @@ function displayPosition(position) {
 export function getCurrentLocation() {
   if (!navigator.geolocation) {
     const error = new Error('Geolocation is not supported by this browser.');
-    message.textContent = error.message;
+    if (message) message.textContent = error.message;
     return Promise.reject(error);
   }
 
-  message.textContent = 'Requesting location permission…';
+  if (message) message.textContent = 'Requesting location permission…';
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
       (position) => resolve(displayPosition(position)),
       (cause) => {
         const error = locationError(cause);
-        message.textContent = error.message;
+        if (message) message.textContent = error.message;
         reject(error);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },

@@ -1,11 +1,10 @@
 import { refreshDashboard, refreshReadiness, addActivity } from './dashboard.js';
 import { analyzeUploadedImage, startCamera, stopCamera } from './camera.js';
 import { refreshReports, clearReportFilters } from './reports.js';
-import { refreshMap } from './map.js';
-import { requestLocation } from './gps.js';
+import { refreshMap, refreshMapPreview } from './map.js';
 import { startReportSocket } from './websocket.js';
 
-const titles = { dashboard: 'Dashboard', camera: 'Live detection', map: 'Road damage map', reports: 'Reports' };
+const titles = { dashboard: 'Home', camera: 'Report an issue', map: 'Explore map', reports: 'Road reports', about: 'About RoadGuard' };
 let mapLoaded = false;
 let reportsLoaded = false;
 
@@ -21,7 +20,7 @@ function showSection(name) {
   document.querySelector('#pageTitle').textContent = titles[name];
   closeNavigation();
   history.replaceState(null, '', `#${name}`);
-  if (name === 'dashboard') refreshDashboard();
+  if (name === 'dashboard') { refreshDashboard(); refreshMapPreview(); }
   if (name === 'reports') { refreshReports(); reportsLoaded = true; }
   if (name === 'map') { refreshMap(); mapLoaded = true; }
   if (name !== 'camera') stopCamera();
@@ -73,12 +72,12 @@ document.querySelector('#startCamera').addEventListener('click', startCamera);
 document.querySelector('#stopCamera').addEventListener('click', stopCamera);
 document.querySelector('#analyzeRoadImage').addEventListener('click', analyzeUploadedImage);
 document.querySelector('#cameraSelect').addEventListener('change', () => { if (!document.querySelector('#stopCamera').disabled) startCamera(); });
-document.querySelector('#requestGps').addEventListener('click', requestLocation);
 window.addEventListener('hashchange', () => showSection(location.hash.slice(1) || 'dashboard'));
 
 startReportSocket((report) => {
   addActivity(report);
   refreshDashboard();
+  refreshMapPreview();
   if (mapLoaded) refreshMap();
   if (reportsLoaded) refreshReports();
 });

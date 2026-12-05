@@ -1,6 +1,10 @@
 .model-badge { display: inline-flex; min-height: 34px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #51462d; border-radius: 999px; color: #e4c67d; background: #2e291f; font-size: 9px; font-weight: 650; white-space: nowrap; }
 .model-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 4px #f0c46d18; }
 .camera-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(275px, .82fr); align-items: start; gap: 16px; }
+.report-steps { display: flex; gap: 10px; margin: 0 0 16px; padding: 0; list-style: none; }
+.report-steps li { display: flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; color: #8da0b5; background: #0e1929; font-size: 9px; }
+.report-steps li span { display: grid; width: 19px; height: 19px; place-items: center; border-radius: 50%; background: #20324a; font-size: 9px; }
+.report-steps li.current { border-color: #39719b; color: #d5eaf9; background: #122941; }.report-steps li.current span { color: #06121f; background: var(--cyan); font-weight: 750; }
 .camera-panel { overflow: hidden; }
 .camera-toolbar { display: flex; min-height: 58px; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); }
 .camera-state { display: flex; align-items: center; gap: 8px; margin-right: auto; color: #a6b6c8; font-size: 10px; }
@@ -13,6 +17,8 @@
 .camera-placeholder { display: grid; justify-items: center; gap: 10px; padding: 20px; color: #8192a8; text-align: center; }
 .camera-placeholder-icon { display: grid; width: 58px; height: 58px; place-items: center; margin-bottom: 3px; border: 1px solid #32465f; border-radius: 18px; color: #8bb9dc; background: #14243a; font-size: 24px; }
 .camera-placeholder strong { color: #dce7f2; font-size: 13px; font-weight: 650; }
+.upload-preview { display: block; width: min(100%,360px); max-height: 240px; margin: 12px 0; border: 1px solid var(--line-strong); border-radius: 9px; object-fit: contain; background: #07101c; }
+.upload-preview[hidden] { display: none; }
 .camera-placeholder span:last-child { max-width: 250px; color: #8192a7; font-size: 10px; line-height: 1.5; }
 .camera-stage .annotated-frame { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #080f19; }
 .camera-stage .annotated-frame[hidden] { display: none; }
@@ -65,6 +71,9 @@
   .camera-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
+  .report-steps { gap: 5px; }
+  .report-steps li { flex: 1; justify-content: center; gap: 5px; padding: 7px 4px; font-size: 8px; }
+  .report-steps li span { width: 17px; height: 17px; flex: 0 0 17px; }
   .camera-side { grid-template-columns: 1fr; }
   .camera-stage { min-height: 250px; aspect-ratio: 4 / 3; }
   .camera-toolbar { min-height: 56px; padding: 8px 11px; }

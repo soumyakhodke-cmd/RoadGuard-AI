@@ -1,4 +1,4 @@
-import { API_BASE, api } from './api.js';
+import { api } from './api.js';
 import { getCurrentLocation } from './gps.js';
 
 let activeStream = null;
@@ -8,6 +8,9 @@ let runId = 0;
 let predictionInFlight = false;
 let reportSubmissionInFlight = false;
 let lastFrameCompletedAt = null;
+let reportDraft = null;
+let draftLocation = null;
+let locationChoiceMade = false;
 
 // Override before app.js loads with window.ROADGUARD_CAPTURE_INTERVAL_MS.
 // A 200 ms minimum caps capture at 5 FPS; processing time is added to this interval.
@@ -28,10 +31,27 @@ const performanceStatus = document.querySelector('#performanceStatus');
 const uploadInput = document.querySelector('#roadImageUpload');
 const uploadButton = document.querySelector('#analyzeRoadImage');
 const uploadStatus = document.querySelector('#uploadStatus');
+let selectedPreviewUrl = null;
 
-function setPredictionStatus(text, headline = 'Live prediction') {
+uploadInput.addEventListener('change', () => {
+  if (selectedPreviewUrl) URL.revokeObjectURL(selectedPreviewUrl);
+  selectedPreviewUrl = null;
+  const preview = document.querySelector('#uploadPreview'); const file = uploadInput.files?.[0];
+  if (file && file.type.startsWith('image/')) { selectedPreviewUrl = URL.createObjectURL(file); preview.src = selectedPreviewUrl; preview.hidden = false; uploadStatus.textContent = 'Photo selected. Choose “Check this photo” to review it.'; }
+  else { preview.hidden = true; preview.removeAttribute('src'); uploadStatus.textContent = file ? 'Choose a supported image file.' : 'No photo selected.'; }
+});
+
+function setPredictionStatus(text, headline = 'Photo check') {
   predictionStatus.textContent = text;
   detectionHeadline.textContent = headline;
+}
+
+function updateReportStep(step) {
+  document.querySelectorAll('.report-steps li').forEach((item, index) => {
+    const active = index + 1 === step;
+    item.classList.toggle('current', active);
+    if (active) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current');
+  });
 }
 
 function clearPrediction() {
@@ -39,7 +59,7 @@ function clearPrediction() {
   detectionList.replaceChildren();
   const empty = document.createElement('li');
   empty.className = 'detection-empty';
-  empty.textContent = 'No prediction yet.';
+  empty.textContent = 'No photo checked yet.';
   detectionList.append(empty);
   annotatedFrame.hidden = true;
   annotatedFrame.removeAttribute('src');
@@ -47,6 +67,7 @@ function clearPrediction() {
 }
 
 function showDetections(result, timing = {}) {
+  updateReportStep(2);
   detectionCount.textContent = String(result.detection_count);
   if (result.annotated_image?.data && result.annotated_image?.media_type) {
     annotatedFrame.src = `data:${result.annotated_image.media_type};base64,${result.annotated_image.data}`;
@@ -81,58 +102,75 @@ function showDetections(result, timing = {}) {
     const reportButton = document.createElement('button');
     reportButton.type = 'button';
     reportButton.className = 'button button-secondary report-detection-button';
-    reportButton.textContent = 'Submit report';
-    reportButton.addEventListener('click', () => submitDetectionReport(detection, result.annotated_image, reportButton));
+    reportButton.textContent = 'Review report';
+    reportButton.addEventListener('click', () => openReportReview(detection, result.annotated_image));
     item.append(name, confidence, severity, reportButton);
     detectionList.append(item);
   }
   setPredictionStatus('Latest annotated camera frame is shown.', `${result.detection_count} damage detection${result.detection_count === 1 ? '' : 's'}`);
 }
 
-async function submitDetectionReport(detection, annotatedImage, button) {
-  if (reportSubmissionInFlight) {
-    reportStatus.textContent = 'A report is already being submitted. Please wait.';
-    return;
-  }
+function openReportReview(detection, annotatedImage) {
   if (!annotatedImage?.data || !['pothole', 'crack'].includes(detection.class_name)) {
-    reportStatus.textContent = 'This detection has no valid annotated image and was not submitted.';
-    return;
+    reportStatus.textContent = 'This photo result cannot be used for a report.'; return;
   }
-
-  reportSubmissionInFlight = true;
-  const reportRun = runId;
-  button.disabled = true;
-  button.textContent = 'Getting GPS…';
-  reportStatus.textContent = 'Requesting a fresh device location before report submission…';
-  try {
-    const location = await getCurrentLocation();
-    if (reportRun !== runId) return;
-    button.textContent = 'Saving…';
-    const report = await api.createReport({
-      damage_type: detection.class_name,
-      confidence: detection.confidence,
-      severity: detection.severity,
-      latitude: location.latitude,
-      longitude: location.longitude,
-      annotated_image_data: annotatedImage.data,
-      annotated_image_media_type: annotatedImage.media_type,
-    });
-    reportStatus.textContent = `Report ${report.id.slice(0, 8)} saved with the current GPS fix.`;
-    button.textContent = 'Report saved';
-  } catch (error) {
-    if (error.status === 409 && error.payload?.existing_report_id) {
-      reportStatus.textContent = `Duplicate detected. Existing report: ${error.payload.existing_report_id}.`;
-    } else if (error.status === 503) {
-      reportStatus.textContent = 'The backend could not save the report. Check that the API is available.';
-    } else {
-      reportStatus.textContent = `Report was not saved: ${error.message}`;
-    }
-    button.disabled = false;
-    button.textContent = 'Retry report';
-  } finally {
-    reportSubmissionInFlight = false;
-  }
+  stopCamera({ clearResults: false });
+  updateReportStep(3);
+  reportDraft = { detection, annotatedImage }; draftLocation = null; locationChoiceMade = false;
+  document.querySelector('#reviewImage').src = `data:${annotatedImage.media_type || 'image/png'};base64,${annotatedImage.data}`;
+  document.querySelector('#reviewCategory').textContent = detection.class_name === 'crack' ? 'Possible crack' : 'Possible pothole';
+  document.querySelector('#reviewSeverity').textContent = `${detection.severity || 'Unrated'} severity estimate`;
+  document.querySelector('#reviewConfidence').textContent = Number.isFinite(detection.confidence) ? `${(detection.confidence * 100).toFixed(1)}% photo match` : 'Photo match unavailable';
+  document.querySelector('#reviewLocationStatus').textContent = 'No location added yet. Choose an option to continue.';
+  const checkbox = document.querySelector('#confirmReviewLocation'); checkbox.checked = false; checkbox.disabled = true;
+  document.querySelector('#confirmLocationRow').hidden = true;
+  document.querySelector('#reviewSubmitStatus').hidden = true;
+  document.querySelector('#submitReviewedReport').disabled = true;
+  document.querySelector('#reportReviewDialog').showModal();
 }
+
+async function submitReviewedReport() {
+  if (reportSubmissionInFlight || !reportDraft || !locationChoiceMade) return;
+  const { detection, annotatedImage } = reportDraft;
+  const button = document.querySelector('#submitReviewedReport'); const status = document.querySelector('#reviewSubmitStatus');
+  reportSubmissionInFlight = true; button.disabled = true; button.textContent = 'Submitting…'; status.hidden = false; status.textContent = 'Adding your report to RoadGuard…';
+  try {
+    const payload = { damage_type: detection.class_name, confidence: detection.confidence, severity: detection.severity, annotated_image_data: annotatedImage.data, annotated_image_media_type: annotatedImage.media_type };
+    if (draftLocation) { payload.latitude = draftLocation.latitude; payload.longitude = draftLocation.longitude; }
+    await api.createReport(payload);
+    status.textContent = 'Your report was added to RoadGuard.'; reportStatus.textContent = 'Your report was added to RoadGuard.';
+    button.textContent = 'Report added';
+    setTimeout(() => document.querySelector('#reportReviewDialog').close(), 1000);
+  } catch (error) {
+    status.textContent = error.status === 409 ? 'A similar report was just added nearby. Your report was not duplicated.' : 'We could not add the report. Please try again.';
+    button.disabled = false; button.textContent = 'Try again';
+  } finally { reportSubmissionInFlight = false; }
+}
+
+document.querySelector('#reviewLocate').addEventListener('click', async (event) => {
+  const button = event.currentTarget; const status = document.querySelector('#reviewLocationStatus'); button.disabled = true; status.textContent = 'Requesting location permission…';
+  try {
+    draftLocation = await getCurrentLocation(); locationChoiceMade = false;
+    const accuracyNote = Number.isFinite(draftLocation.accuracy) ? ` (approx. ±${Math.round(draftLocation.accuracy)} m)` : '';
+    status.textContent = `Device location: ${draftLocation.latitude.toFixed(5)}, ${draftLocation.longitude.toFixed(5)}${accuracyNote}. Confirm below to include it.`;
+    const row = document.querySelector('#confirmLocationRow'); row.hidden = false;
+    const check = document.querySelector('#confirmReviewLocation'); check.disabled = false; check.checked = false;
+    document.querySelector('#reviewWithoutLocation').textContent = 'Or continue without location';
+  } catch (error) { draftLocation = null; status.textContent = `${error.message} You can continue without location.`; }
+  finally { button.disabled = false; }
+});
+document.querySelector('#confirmReviewLocation').addEventListener('change', (event) => {
+  locationChoiceMade = Boolean(event.target.checked && draftLocation);
+  document.querySelector('#submitReviewedReport').disabled = !locationChoiceMade;
+});
+document.querySelector('#reviewWithoutLocation').addEventListener('click', () => {
+  draftLocation = null; locationChoiceMade = true; document.querySelector('#confirmReviewLocation').checked = false;
+  document.querySelector('#reviewLocationStatus').textContent = 'You chose to submit without a location.';
+  document.querySelector('#submitReviewedReport').disabled = false;
+});
+document.querySelector('#submitReviewedReport').addEventListener('click', submitReviewedReport);
+for (const id of ['closeReportReview', 'cancelReportReview']) document.querySelector(`#${id}`).addEventListener('click', () => document.querySelector('#reportReviewDialog').close());
+document.querySelector('#reportReviewDialog').addEventListener('close', () => { if (reportSubmissionInFlight) return; reportDraft = null; draftLocation = null; locationChoiceMade = false; updateReportStep(2); });
 
 async function captureBlob() {
   if (!video.videoWidth || !video.videoHeight) return null;
@@ -156,7 +194,7 @@ function scheduleNext(run) {
 async function predictCurrentFrame(run) {
   if (run !== runId || !activeStream || predictionInFlight) return;
   predictionInFlight = true;
-  setPredictionStatus('Capturing a frame and waiting for the model…', 'Prediction in progress');
+    setPredictionStatus('Checking the latest camera frame…', 'Photo check in progress');
 
   let controller = null;
   const startedAt = performance.now();
@@ -179,11 +217,11 @@ async function predictCurrentFrame(run) {
   } catch (error) {
     if (error.name === 'AbortError' || run !== runId) return;
     if (error.status === 503) {
-      setPredictionStatus('Prediction service or model is unavailable. Check backend model status.', 'Model unavailable');
+      setPredictionStatus('Photo checking is temporarily unavailable. Please try again later.', 'Photo check unavailable');
     } else if (!error.status || error.status >= 500) {
-      setPredictionStatus(`Backend unavailable. Start FastAPI at ${API_BASE}.`, 'Backend unavailable');
+      setPredictionStatus('We could not reach the photo checking service. Please try again later.', 'Photo check unavailable');
     } else {
-      setPredictionStatus(`Prediction failed: ${error.message}`, 'Prediction error');
+      setPredictionStatus('We could not check this photo. Try another image.', 'Photo check unavailable');
     }
   } finally {
     if (controller && activeController === controller) activeController = null;
@@ -205,7 +243,7 @@ export async function analyzeUploadedImage() {
     return;
   }
   if (predictionInFlight) {
-    uploadStatus.textContent = 'A prediction is already running. Wait for it to finish, or stop live camera first.';
+    uploadStatus.textContent = 'A photo is already being checked. Please wait for it to finish.';
     return;
   }
 
@@ -214,8 +252,8 @@ export async function analyzeUploadedImage() {
   captureTimer = null;
   predictionInFlight = true;
   uploadButton.disabled = true;
-  uploadStatus.textContent = 'Prediction in progress…';
-  setPredictionStatus('Analyzing the selected image…', 'Prediction in progress');
+  uploadStatus.textContent = 'Checking your photo…';
+  setPredictionStatus('Checking the selected photo…', 'Photo check in progress');
   const controller = new AbortController();
   activeController = controller;
   const startedAt = performance.now();
@@ -227,13 +265,13 @@ export async function analyzeUploadedImage() {
     showDetections(result, { responseMs: performance.now() - startedAt });
     uploadStatus.textContent = result.detection_count === 0
       ? 'No damage detected in this image.'
-      : `Image analyzed: ${result.detection_count} detection${result.detection_count === 1 ? '' : 's'}. Select Submit report only when you want to save one.`;
+      : `Photo checked: ${result.detection_count} possible issue${result.detection_count === 1 ? '' : 's'}. Review a result only if you want to submit it.`;
   } catch (error) {
     if (error.name === 'AbortError' || run !== runId) return;
     uploadStatus.textContent = !error.status || error.status >= 500
-      ? `Prediction service unavailable. Start FastAPI at ${API_BASE}.`
-      : `Image analysis failed: ${error.message}`;
-    setPredictionStatus(uploadStatus.textContent, 'Prediction error');
+      ? 'We could not reach the photo checking service. Please try again later.'
+      : 'We could not check this photo. Try a different image.';
+    setPredictionStatus(uploadStatus.textContent, 'Photo check unavailable');
   } finally {
     if (activeController === controller) activeController = null;
     if (run === runId) {
@@ -273,7 +311,7 @@ async function populateCameras(preferred = 'environment') {
 export async function startCamera() {
   message.hidden = true;
   if (!navigator.mediaDevices?.getUserMedia) {
-    message.textContent = 'Camera access is unavailable. Use localhost or HTTPS in a supported browser.';
+    message.textContent = 'Camera access needs a secure connection. Open RoadGuard over HTTPS, or on this device’s localhost.';
     message.hidden = false;
     return;
   }
@@ -286,7 +324,7 @@ export async function startCamera() {
   document.querySelector('#startCamera').disabled = true;
   document.querySelector('#stopCamera').disabled = false;
   document.querySelector('#cameraStateText').textContent = 'Waiting for camera permission';
-  setPredictionStatus('Allow camera access to begin live inference.', 'Camera starting');
+  setPredictionStatus('Allow camera access to start checking the road.', 'Camera starting');
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -304,9 +342,9 @@ export async function startCamera() {
     await video.play();
     if (requestRun !== runId) return;
     document.querySelector('#cameraOverlayTag').hidden = false;
-    document.querySelector('#cameraStateText').textContent = 'Camera and AI detection active';
+    document.querySelector('#cameraStateText').textContent = 'Camera is on';
     document.querySelector('#cameraStateDot').classList.add('active');
-    setPredictionStatus('Prediction in progress will appear after the first frame is analyzed.', 'Camera active');
+    setPredictionStatus('Checking the road view…', 'Photo check in progress');
     await populateCameras(facingMode);
     if (requestRun !== runId) return;
     scheduleNext(requestRun);
@@ -316,14 +354,14 @@ export async function startCamera() {
       ? 'Camera permission was denied. Allow camera access in your browser settings.'
       : error.name === 'NotFoundError' ? 'No camera was found on this device.'
         : error.name === 'NotReadableError' ? 'The camera is busy or could not be opened.'
-          : `Camera could not be started: ${error.message}`;
+          : 'The camera could not be opened. Check your browser permissions and try again.';
     message.textContent = reason;
     message.hidden = false;
     stopCamera();
   }
 }
 
-export function stopCamera() {
+export function stopCamera({ clearResults = true } = {}) {
   runId += 1;
   if (captureTimer !== null) window.clearTimeout(captureTimer);
   captureTimer = null;
@@ -340,12 +378,12 @@ export function stopCamera() {
   document.querySelector('#stopCamera').disabled = true;
   document.querySelector('#cameraStateText').textContent = 'Camera stopped';
   document.querySelector('#cameraStateDot').classList.remove('active');
-  if (uploadButton.disabled) uploadStatus.textContent = 'Image analysis canceled because the detection section was stopped or closed.';
+  if (uploadButton.disabled) uploadStatus.textContent = 'Photo check stopped.';
   uploadButton.disabled = false;
-  clearPrediction();
+  if (clearResults) { clearPrediction(); updateReportStep(1); }
   lastFrameCompletedAt = null;
-  performanceStatus.textContent = 'Response time and measured FPS will appear after inference.';
-  setPredictionStatus('Start the camera to analyze a frame.', 'Camera stopped');
+  performanceStatus.textContent = 'Timing details appear after a photo is checked.';
+  setPredictionStatus('Open the camera to check the road, or choose a photo below.', 'Camera is off');
 }
 
 window.addEventListener('pagehide', stopCamera);

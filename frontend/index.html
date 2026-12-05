@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101a2c">
-  <meta name="description" content="RoadGuard AI road damage monitoring dashboard">
-  <title>RoadGuard AI — Road intelligence</title>
+  <meta name="theme-color" content="#09111e">
+  <meta name="description" content="Report road damage and explore community-submitted road issues with RoadGuard AI.">
+  <title>RoadGuard AI — Safer roads, together</title>
   <link rel="preconnect" href="https://unpkg.com">
   <link rel="preconnect" href="https://tile.openstreetmap.org">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -15,7 +15,6 @@
   <link rel="stylesheet" href="css/map.css">
   <link rel="stylesheet" href="css/reports.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <!-- Capture interval in milliseconds: 1000 is about 1 FPS; 200 ms is the 5 FPS minimum. -->
   <script>window.ROADGUARD_CAPTURE_INTERVAL_MS = 1000;</script>
   <script type="module" src="js/app.js"></script>
 </head>
@@ -23,103 +22,154 @@
   <a class="skip-link" href="#mainContent">Skip to main content</a>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" id="dashboard" href="#dashboard" data-go="dashboard" aria-label="RoadGuard AI dashboard">
-        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 3h6l2.2 7.3 5.5 3.2v5l-5.5 3.2L19 29h-6l-2.2-7.3-5.5-3.2v-5l5.5-3.2L13 3Z"/><path d="m12.5 17 2.2 2.2 4.8-5"/></svg></span>
-        <span class="brand-copy"><strong>RoadGuard</strong><small>FIELD INTELLIGENCE</small></span>
+      <a class="brand" id="dashboard" href="#dashboard" data-go="dashboard" aria-label="RoadGuard home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M13 3h6l2.2 7.3 5.5 3.2v5l-5.5 3.2L19 29h-6l-2.2-7.3-5.5-3.2v-5l5.5-3.2L13 3Z"/><path d="m12.5 17 2.2 2.2 4.8-5"/></svg></span>
+        <span class="brand-copy"><strong>RoadGuard</strong><small>SAFER ROADS, TOGETHER</small></span>
       </a>
-      <div class="nav-caption">WORKSPACE</div>
+      <div class="nav-caption">ROAD SAFETY</div>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="nav-link active" data-section="dashboard" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/></svg></span>Dashboard</button>
-        <button class="nav-link" data-section="camera"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/><path d="m8 6 1.2-2h5.6L16 6"/></svg></span>Live detection <span class="nav-live-dot"></span></button>
-        <button class="nav-link" data-section="map"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>Road damage map</button>
-        <button class="nav-link" data-section="reports"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>Reports</button>
+        <button class="nav-link active" data-section="dashboard" aria-current="page"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/></svg></span>Home</button>
+        <button class="nav-link" data-section="camera"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/><path d="m8 6 1.2-2h5.6L16 6"/></svg></span>Report an issue</button>
+        <button class="nav-link" data-section="map"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>Explore map</button>
+        <button class="nav-link" data-section="reports"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>Road reports</button>
+        <button class="nav-link" data-section="about"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span>About RoadGuard</button>
       </nav>
       <div class="sidebar-bottom">
-        <div class="connection-card">
-          <div class="connection-heading"><span class="pulse-dot" id="apiDot"></span><strong id="apiStatusText">Connecting to API</strong></div>
-          <p id="apiStatusDetail">Checking backend health…</p>
-        </div>
-        <div class="sidebar-foot"><span>ROADGUARD AI</span><span>v0.1</span></div>
+        <section class="sidebar-help" aria-label="Quick action">
+          <span class="sidebar-help-icon" aria-hidden="true">＋</span>
+          <strong>Spotted road damage?</strong>
+          <p>Add a photo and help others see the issue.</p>
+          <button class="sidebar-help-button" data-go="camera">Start a report <span aria-hidden="true">→</span></button>
+        </section>
+        <div class="sidebar-foot"><span>ROADGUARD AI</span><span>Community reports</span></div>
       </div>
     </aside>
+
+    <button class="nav-scrim" id="navScrim" type="button" aria-label="Close navigation" hidden></button>
 
     <main class="main-shell" id="mainContent" tabindex="-1">
       <header class="topbar">
         <button class="mobile-menu" id="mobileMenu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <div class="breadcrumb"><span>Operations</span><b>/</b><strong id="pageTitle">Dashboard</strong></div>
+        <div class="breadcrumb"><span>RoadGuard</span><b aria-hidden="true">/</b><strong id="pageTitle">Home</strong></div>
         <div class="topbar-right">
-          <span class="live-status"><span class="pulse-dot" id="wsDot"></span><span id="wsStatus">Connecting</span></span>
-          <div class="user-chip"><span class="user-avatar">RG</span><span><strong>RoadGuard</strong><small>Monitoring team</small></span></div>
+          <span class="live-status" aria-live="polite"><span class="pulse-dot" id="wsDot" aria-hidden="true"></span><span id="wsStatus">Checking for new reports…</span></span>
+          <button class="button button-primary topbar-report" data-go="camera"><span aria-hidden="true">＋</span><span>Report an issue</span></button>
         </div>
       </header>
 
       <div class="page-content">
         <section class="page-section active" id="section-dashboard" aria-labelledby="dashboardTitle">
-          <div class="page-heading">
-            <div><p class="eyebrow">NETWORK OVERVIEW</p><h1 id="dashboardTitle">Road condition intelligence <span class="heading-wave">✳</span></h1><p class="subheading">A live view of road damage reports received by your network.</p></div>
-            <button class="button button-secondary" id="refreshDashboard"><span>↻</span> Refresh data</button>
-          </div>
+          <section class="welcome-panel">
+            <div class="welcome-copy">
+              <p class="eyebrow">ROADGUARD COMMUNITY</p>
+              <h1 id="dashboardTitle">Safer roads start with a report.</h1>
+              <p class="subheading">Photograph a pothole or crack, review what RoadGuard spots, and share its location with the community.</p>
+              <div class="welcome-actions">
+                <button class="button button-primary" data-go="camera"><span aria-hidden="true">＋</span> Report a road issue</button>
+                <button class="button button-secondary" data-go="map"><span aria-hidden="true">⌖</span> Explore reported issues</button>
+              </div>
+              <p class="welcome-note"><span aria-hidden="true">ⓘ</span> Reports are stored in RoadGuard; they are not sent to local authorities.</p>
+            </div>
+            <div class="welcome-art" aria-hidden="true">
+              <div class="road-orbit orbit-one"></div><div class="road-orbit orbit-two"></div>
+              <div class="road-card"><span class="road-card-pin">⌖</span><span class="road-card-line line-one"></span><span class="road-card-line line-two"></span><span class="road-card-dot dot-one"></span><span class="road-card-dot dot-two"></span></div>
+              <div class="welcome-art-label"><i></i> Road issues, seen together</div>
+            </div>
+          </section>
+
+          <div class="section-intro"><div><p class="eyebrow">COMMUNITY SNAPSHOT</p><h2>Road issues in RoadGuard</h2><p>Counts update from reports saved in the system.</p></div><button class="button button-secondary" id="refreshDashboard"><span aria-hidden="true">↻</span> Refresh</button></div>
           <div class="metric-grid" id="metricGrid" aria-live="polite">
-            <article class="metric-card"><div class="metric-top"><span>Total reports</span><span class="metric-icon blue">▤</span></div><strong class="metric-value" data-stat="total_reports">—</strong><small>All recorded reports</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Potholes</span><span class="metric-icon orange">⌑</span></div><strong class="metric-value" data-stat="pothole_count">—</strong><small>Road surface damage</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Cracks</span><span class="metric-icon violet">⌁</span></div><strong class="metric-value" data-stat="crack_count">—</strong><small>Linear road damage</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Recent reports</span><span class="metric-icon green">◷</span></div><strong class="metric-value" data-stat="recent_report_count">—</strong><small>Last <span data-stat="recent_window_hours">—</span> hours</small></article>
+            <article class="metric-card"><div class="metric-top"><span>All reports</span><span class="metric-icon blue" aria-hidden="true">▤</span></div><strong class="metric-value" data-stat="total_reports">—</strong><small>Recorded in RoadGuard</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Potholes</span><span class="metric-icon orange" aria-hidden="true">⌑</span></div><strong class="metric-value" data-stat="pothole_count">—</strong><small>Reported by the community</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Cracks</span><span class="metric-icon violet" aria-hidden="true">⌁</span></div><strong class="metric-value" data-stat="crack_count">—</strong><small>Reported by the community</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Recently reported</span><span class="metric-icon green" aria-hidden="true">◷</span></div><strong class="metric-value" data-stat="recent_report_count">—</strong><small>In the last <span data-stat="recent_window_hours">—</span> hours</small></article>
           </div>
+
           <div class="dashboard-grid">
             <section class="panel recent-panel">
-              <div class="panel-heading"><div><h2>Recent reports</h2><p>Latest reports received by the system</p></div><button class="text-button" data-go="reports">View all <span>→</span></button></div>
-              <div class="table-wrap"><table><thead><tr><th>REPORT</th><th>CATEGORY</th><th>SEVERITY</th><th>REPORTED</th></tr></thead><tbody id="recentRows"><tr><td colspan="4" class="table-state">Loading reports…</td></tr></tbody></table></div>
-              <div class="panel-error" id="dashboardError" hidden></div>
+              <div class="panel-heading"><div><p class="eyebrow">LATEST ACTIVITY</p><h2>Recently reported</h2><p>Issues most recently added to RoadGuard</p></div><button class="text-button" data-go="reports">See all reports <span aria-hidden="true">→</span></button></div>
+              <div id="recentRows" class="recent-issues" role="status" aria-live="polite"><div class="content-state">Loading recent reports…</div></div>
+              <div class="panel-error" id="dashboardError" role="status" hidden></div>
             </section>
             <section class="panel severity-panel">
-              <div class="panel-heading"><div><h2>Severity breakdown</h2><p>Distribution across all reports</p></div><span class="tiny-label">ALL TIME</span></div>
+              <div class="panel-heading"><div><p class="eyebrow">PHOTO-BASED ESTIMATE</p><h2>Reported severity</h2><p>Share of reports by image-area estimate</p></div></div>
               <div class="severity-list">
-                <div class="severity-row"><span class="severity-label"><i class="severity-dot minor"></i>Minor</span><strong data-stat="minor_count">—</strong></div>
-                <div class="severity-track"><i id="minorBar"></i></div>
-                <div class="severity-row"><span class="severity-label"><i class="severity-dot moderate"></i>Moderate</span><strong data-stat="moderate_count">—</strong></div>
-                <div class="severity-track"><i id="moderateBar"></i></div>
-                <div class="severity-row"><span class="severity-label"><i class="severity-dot severe"></i>Severe</span><strong data-stat="severe_count">—</strong></div>
-                <div class="severity-track"><i id="severeBar"></i></div>
+                <div class="severity-row"><span class="severity-label"><i class="severity-dot minor"></i>Minor</span><strong data-stat="minor_count">—</strong></div><div class="severity-track"><i id="minorBar"></i></div>
+                <div class="severity-row"><span class="severity-label"><i class="severity-dot moderate"></i>Moderate</span><strong data-stat="moderate_count">—</strong></div><div class="severity-track"><i id="moderateBar"></i></div>
+                <div class="severity-row"><span class="severity-label"><i class="severity-dot severe"></i>Severe</span><strong data-stat="severe_count">—</strong></div><div class="severity-track"><i id="severeBar"></i></div>
               </div>
-              <div class="severity-note"><span>ⓘ</span> Severity is reported as provided; it does not represent measured road depth or engineering risk.</div>
+              <p class="severity-note"><span aria-hidden="true">ⓘ</span> Severity is estimated from the marked area in a photo. It does not measure damage depth or determine road safety.</p>
             </section>
           </div>
-          <div class="bottom-grid">
-            <section class="panel system-panel"><div class="panel-heading"><div><h2>System readiness</h2><p>Service and model availability</p></div></div><div class="readiness-row"><span class="ready-icon">✓</span><div><strong>Backend API</strong><small id="backendReadiness">Checking service health…</small></div><span class="status-pill" id="backendPill">Checking</span></div><div class="readiness-row"><span class="ready-icon muted">—</span><div><strong>Detection model</strong><small id="modelReadiness">Checking integration status…</small></div><span class="status-pill status-muted" id="modelPill">Checking</span></div></section>
-            <section class="panel activity-panel"><div class="panel-heading"><div><h2>Activity feed</h2><p>Live report events</p></div><span class="activity-indicator"><i></i> LIVE</span></div><div id="activityFeed" class="activity-feed"><div class="activity-empty">New report activity will appear here.</div></div></section>
-          </div>
+
+          <section class="panel map-preview-panel">
+            <div class="panel-heading"><div><p class="eyebrow">SEE WHAT'S BEEN REPORTED</p><h2>Road issues on the map</h2><p>Only reports with a saved location appear here.</p></div><button class="button button-secondary" data-go="map">Open map <span aria-hidden="true">→</span></button></div>
+            <div class="map-preview-wrap"><div id="dashboardMap" aria-label="Preview map of RoadGuard reports"></div><div class="map-empty" id="dashboardMapEmpty"><span aria-hidden="true">⌖</span><strong>No located reports yet</strong><p>Reports with a confirmed location will show here.</p></div></div>
+            <div class="map-footer"><span id="dashboardMapCount">Loading map reports…</span><span>© OpenStreetMap contributors</span></div>
+          </section>
+
+          <section class="how-section">
+            <div class="section-intro"><div><p class="eyebrow">THREE SIMPLE STEPS</p><h2>Help make road issues visible</h2><p>You stay in control of what you submit.</p></div></div>
+            <div class="how-grid">
+              <article class="how-card"><span>01</span><h3>Take or choose a photo</h3><p>Use your phone camera or select an existing road photo.</p></article>
+              <article class="how-card"><span>02</span><h3>Review the result</h3><p>RoadGuard highlights possible potholes or cracks. Check the image before continuing.</p></article>
+              <article class="how-card"><span>03</span><h3>Confirm and share</h3><p>Choose whether to include your approximate location, then submit the report to RoadGuard.</p></article>
+            </div>
+          </section>
+          <section class="activity-section"><div class="panel activity-panel"><div class="panel-heading"><div><p class="eyebrow">JUST IN</p><h2>New report activity</h2><p>Updates appear when a report is added.</p></div><span class="activity-indicator"><i></i> UPDATES</span></div><div id="activityFeed" class="activity-feed"><div class="activity-empty">New community reports will appear here.</div></div></div></section>
         </section>
 
         <section class="page-section" id="section-camera" aria-labelledby="cameraTitle">
-          <div class="page-heading"><div><p class="eyebrow">FIELD CAPTURE</p><h1 id="cameraTitle">Live detection</h1><p class="subheading">Analyze camera frames with the RoadGuard segmentation model.</p></div><span class="model-badge"><i></i><span id="cameraModelStatus">Checking model</span></span></div>
+          <div class="page-heading"><div><p class="eyebrow">REPORT A ROAD ISSUE</p><h1 id="cameraTitle">Add a photo of the damage</h1><p class="subheading">Use your camera or choose a photo. Review every result before you decide to submit.</p></div></div>
+          <ol class="report-steps" aria-label="Report steps"><li class="current"><span>1</span> Add a photo</li><li><span>2</span> Review the result</li><li><span>3</span> Confirm and submit</li></ol>
           <div class="camera-layout">
             <section class="panel camera-panel">
-              <div class="camera-toolbar"><div class="camera-state"><span class="camera-state-dot" id="cameraStateDot"></span><span id="cameraStateText">Camera stopped</span></div><label class="camera-select-label" for="cameraSelect">CAMERA</label><select id="cameraSelect" aria-label="Select camera"><option value="environment">Rear camera</option><option value="user">Front camera</option></select></div>
-              <div class="camera-stage" id="cameraStage"><video id="cameraVideo" autoplay playsinline muted hidden></video><img id="annotatedFrame" class="annotated-frame" alt="Latest YOLOv8 road damage segmentation result" hidden><div class="camera-placeholder" id="cameraPlaceholder"><span class="camera-placeholder-icon">◉</span><strong>Camera preview is off</strong><span>Start the camera to view a live preview.</span></div><div class="camera-overlay-tag" id="cameraOverlayTag" hidden><i></i> LIVE AI DETECTION</div></div>
-              <div class="camera-controls"><button class="button button-primary" id="startCamera">Start camera <span>→</span></button><button class="button button-secondary" id="stopCamera" disabled>Stop camera</button><p class="camera-notice">Frames are analyzed periodically. Reports are saved only when you submit a selected detection.</p></div>
-              <div class="camera-message" id="cameraMessage" role="status" hidden></div>
-              <div class="image-upload-panel"><div><h2>Analyze an image</h2><p>Run the same YOLO model on a still image. Uploading does not create a report.</p></div><div class="image-upload-controls"><input type="file" id="roadImageUpload" accept="image/*" aria-label="Choose a road image"><button class="button button-secondary" id="analyzeRoadImage">Analyze image</button></div><p id="uploadStatus" class="upload-status" role="status" aria-live="polite">Choose a road image to begin.</p></div>
+              <div class="camera-toolbar"><div class="camera-state"><span class="camera-state-dot" id="cameraStateDot"></span><span id="cameraStateText">Camera is off</span></div><label class="camera-select-label" for="cameraSelect">CHOOSE CAMERA</label><select id="cameraSelect" aria-label="Choose a camera"><option value="environment">Rear camera</option><option value="user">Front camera</option></select></div>
+              <div class="camera-stage" id="cameraStage"><video id="cameraVideo" autoplay playsinline muted hidden></video><img id="annotatedFrame" class="annotated-frame" alt="Photo with possible road damage highlighted" hidden><div class="camera-placeholder" id="cameraPlaceholder"><span class="camera-placeholder-icon" aria-hidden="true">◉</span><strong>Your camera preview will appear here</strong><span>Open the camera or choose a photo below to begin.</span></div><div class="camera-overlay-tag" id="cameraOverlayTag" hidden><i></i> CHECKING ROAD SURFACE</div></div>
+              <div class="camera-controls"><button class="button button-primary" id="startCamera"><span aria-hidden="true">◉</span> Open camera</button><button class="button button-secondary" id="stopCamera" disabled>Stop camera</button><p class="camera-notice">While the camera is on, RoadGuard checks a frame about once a second. Nothing is saved until you review and confirm a report.</p></div>
+              <div class="camera-message" id="cameraMessage" role="status" aria-live="polite" hidden></div>
+              <div class="image-upload-panel"><div><p class="eyebrow">OR USE A PHOTO</p><h2>Choose an existing image</h2><p>Upload a clear photo of one road issue. You can change it before sending it for review.</p></div><div class="image-upload-controls"><input type="file" id="roadImageUpload" accept="image/jpeg,image/png,image/webp" aria-label="Choose a road photo"><button class="button button-secondary" id="analyzeRoadImage">Check this photo</button></div><img id="uploadPreview" class="upload-preview" alt="Selected road photo" hidden><p id="uploadStatus" class="upload-status" role="status" aria-live="polite">No photo selected.</p></div>
             </section>
             <aside class="camera-side">
-              <section class="panel model-panel"><div class="panel-heading"><div><h2>Detection status</h2><p>Live model inference</p></div><span class="status-pill status-muted" id="modelStatePill">Checking</span></div><h3 id="detectionHeadline">Camera stopped</h3><p id="predictionStatus" role="status" aria-live="polite">Start the camera to analyze a frame.</p><small id="performanceStatus" class="performance-status">Response time and measured FPS will appear after inference.</small><div class="detection-count"><strong id="detectionCount">0</strong><span>detections in latest frame</span></div><ul class="detection-list" id="detectionList" aria-label="Latest detections"><li class="detection-empty">No prediction yet.</li></ul><p id="reportStatus" class="report-status" role="status" aria-live="polite">Choose Submit report on a detection to save it with a fresh GPS fix.</p><p class="severity-disclaimer">Severity is estimated from mask area in the image. It does not measure physical depth or engineering risk.</p></section>
-              <section class="panel gps-panel"><div class="panel-heading"><div><h2>Capture location</h2><p>Browser device location</p></div><span class="gps-icon">⌖</span></div><div class="gps-values"><div><small>LATITUDE</small><strong id="gpsLatitude">—</strong></div><div><small>LONGITUDE</small><strong id="gpsLongitude">—</strong></div><div><small>ACCURACY</small><strong id="gpsAccuracy">—</strong></div></div><div class="gps-message" id="gpsMessage">Location has not been requested.</div><button class="button button-secondary gps-button" id="requestGps">Request device location</button></section>
+              <section class="panel model-panel"><div class="panel-heading"><div><p class="eyebrow">PHOTO REVIEW</p><h2>Possible road issues</h2></div></div><h3 id="detectionHeadline">Add a photo to begin</h3><p id="predictionStatus" role="status" aria-live="polite">Possible issues will appear here after your photo is checked.</p><div class="detection-count"><strong id="detectionCount">0</strong><span>possible issues found</span></div><ul class="detection-list" id="detectionList" aria-label="Possible road issues"><li class="detection-empty">No photo checked yet.</li></ul><p id="reportStatus" class="upload-status" role="status" aria-live="polite"></p><p class="severity-disclaimer">Please review the highlighted image. A photo-based severity estimate cannot measure damage depth.</p></section>
+              <section class="panel report-help-panel"><span class="help-icon" aria-hidden="true">ⓘ</span><div><h2>Your report stays in RoadGuard</h2><p>Submitting adds it to this community map. It does not notify a city or road authority.</p></div></section>
             </aside>
           </div>
         </section>
 
         <section class="page-section" id="section-map" aria-labelledby="mapTitle">
-          <div class="page-heading"><div><p class="eyebrow">GEOSPATIAL VIEW</p><h1 id="mapTitle">Road damage map</h1><p class="subheading">Explore reported damage with verified GPS coordinates.</p></div><button class="button button-secondary" id="refreshMap">↻ Refresh map</button></div>
-          <section class="panel map-panel"><div class="map-toolbar"><div class="map-legend"><span><i class="map-marker-key pothole-key"></i>Pothole</span><span><i class="map-marker-key crack-key"></i>Crack</span></div><div class="map-filters"><label class="sr-only" for="mapDamageFilter">Damage category filter</label><select id="mapDamageFilter"><option value="">All categories</option><option value="pothole">Potholes</option><option value="crack">Cracks</option></select><label class="sr-only" for="mapSeverityFilter">Severity filter</label><select id="mapSeverityFilter"><option value="">All severities</option><option value="minor">Minor</option><option value="moderate">Moderate</option><option value="severe">Severe</option></select></div></div><div class="map-container-wrap"><div id="reportMap" aria-label="Map of road damage reports"></div><div class="map-empty" id="mapEmpty"><span>⌖</span><strong>No mapped reports yet</strong><p>Reports with valid GPS coordinates will appear here.</p></div><div class="map-load-error" id="mapError" hidden></div></div><div class="map-footer"><span id="mapReportCount">Loading map reports…</span><span>© OpenStreetMap contributors</span></div></section>
+          <div class="page-heading"><div><p class="eyebrow">COMMUNITY ROAD VIEW</p><h1 id="mapTitle">Explore reported issues</h1><p class="subheading">Browse RoadGuard reports that include a confirmed location.</p></div><button class="button button-secondary" id="refreshMap"><span aria-hidden="true">↻</span> Refresh map</button></div>
+          <section class="panel map-panel"><div class="map-toolbar"><div class="map-legend"><span><i class="map-marker-key pothole-key"></i>Pothole</span><span><i class="map-marker-key crack-key"></i>Crack</span><span class="legend-size"><i class="map-marker-key minor-key"></i>Lower severity</span><span class="legend-size"><i class="map-marker-key severe-key"></i>Higher severity</span></div><div class="map-filters"><label class="sr-only" for="mapDamageFilter">Filter by issue type</label><select id="mapDamageFilter"><option value="">All issues</option><option value="pothole">Potholes</option><option value="crack">Cracks</option></select><label class="sr-only" for="mapSeverityFilter">Filter by severity</label><select id="mapSeverityFilter"><option value="">Any severity</option><option value="minor">Lower</option><option value="moderate">Moderate</option><option value="severe">Higher</option></select></div></div><div class="map-container-wrap"><div id="reportMap" aria-label="Interactive map of RoadGuard reports"></div><div class="map-empty" id="mapEmpty"><span aria-hidden="true">⌖</span><strong>No located reports match these filters</strong><p>Try another filter or check back when a report with a location is added.</p></div><div class="map-load-error" id="mapError" role="status" hidden></div></div><div class="map-footer"><span id="mapReportCount">Loading map reports…</span><span>Map tiles © OpenStreetMap contributors</span></div></section>
+          <p class="map-note">Map markers show locations shared with reports in RoadGuard. They do not indicate official inspection or repair status.</p>
         </section>
 
         <section class="page-section" id="section-reports" aria-labelledby="reportsTitle">
-          <div class="page-heading"><div><p class="eyebrow">REPORT REGISTER</p><h1 id="reportsTitle">Road reports</h1><p class="subheading">Review and filter reports stored by the backend.</p></div><button class="button button-secondary" id="refreshReports">↻ Refresh reports</button></div>
-          <section class="panel reports-panel"><div class="filters-toolbar"><div class="filter-item"><label for="reportDamageFilter">Damage type</label><select id="reportDamageFilter"><option value="">All types</option><option value="pothole">Pothole</option><option value="crack">Crack</option></select></div><div class="filter-item"><label for="reportSeverityFilter">Severity</label><select id="reportSeverityFilter"><option value="">All severities</option><option value="minor">Minor</option><option value="moderate">Moderate</option><option value="severe">Severe</option></select></div><div class="filter-item"><label for="reportStatusFilter">Status</label><input id="reportStatusFilter" type="text" placeholder="Any status" maxlength="30"></div><div class="filter-item"><label for="reportStartDate">From</label><input id="reportStartDate" type="date"></div><div class="filter-item"><label for="reportEndDate">To</label><input id="reportEndDate" type="date"></div><button class="button button-primary filter-button" id="applyReportFilters">Apply filters</button><button class="clear-filters" id="clearReportFilters">Clear</button></div><div class="table-wrap reports-table-wrap"><table><thead><tr><th>IMAGE</th><th>REPORT ID</th><th>DAMAGE TYPE</th><th>CONFIDENCE</th><th>SEVERITY</th><th>LOCATION</th><th>REPORTED</th><th>STATUS</th></tr></thead><tbody id="reportRows"><tr class="table-empty-row"><td colspan="8" class="table-state">Loading reports…</td></tr></tbody></table></div><div class="table-footer"><span id="reportCount">Loading reports…</span></div><div class="panel-error" id="reportsError" hidden></div></section>
+          <div class="page-heading"><div><p class="eyebrow">ROADGUARD COMMUNITY</p><h1 id="reportsTitle">Road reports</h1><p class="subheading">Browse issues recorded in RoadGuard. This shared list currently includes reports from everyone.</p></div><div class="welcome-actions"><button class="button button-secondary" id="refreshReports">Refresh reports</button><button class="button button-primary" data-go="camera"><span aria-hidden="true">＋</span> Add a report</button></div></div>
+          <section class="panel reports-panel"><div class="filters-toolbar"><div class="filter-item"><label for="reportDamageFilter">Issue type</label><select id="reportDamageFilter"><option value="">All issues</option><option value="pothole">Potholes</option><option value="crack">Cracks</option></select></div><div class="filter-item"><label for="reportSeverityFilter">Severity</label><select id="reportSeverityFilter"><option value="">Any severity</option><option value="minor">Lower</option><option value="moderate">Moderate</option><option value="severe">Higher</option></select></div><div class="filter-item"><label for="reportStatusFilter">RoadGuard status</label><input id="reportStatusFilter" type="text" placeholder="Any status" maxlength="30"></div><div class="filter-item"><label for="reportStartDate">From</label><input id="reportStartDate" type="date"></div><div class="filter-item"><label for="reportEndDate">To</label><input id="reportEndDate" type="date"></div><button class="button button-primary filter-button" id="applyReportFilters">Apply filters</button><button class="clear-filters" id="clearReportFilters">Clear</button></div><div id="reportCount" class="report-count" role="status" aria-live="polite">Loading reports…</div><div id="reportRows" class="report-grid" aria-live="polite"><div class="content-state">Loading reports…</div></div><div class="panel-error" id="reportsError" role="status" hidden></div></section>
+        </section>
+
+        <section class="page-section" id="section-about" aria-labelledby="aboutTitle">
+          <div class="page-heading"><div><p class="eyebrow">ABOUT THE PROJECT</p><h1 id="aboutTitle">RoadGuard makes road issues easier to see.</h1><p class="subheading">A community tool for recording possible potholes and cracks with a photo and optional location.</p></div><button class="button button-primary" data-go="camera"><span aria-hidden="true">＋</span> Report an issue</button></div>
+          <div class="about-grid">
+            <article class="panel about-card"><span class="about-icon blue" aria-hidden="true">⌕</span><h2>What RoadGuard does</h2><p>RoadGuard checks a photo for visual patterns that may look like potholes or cracks. It highlights possible damage so you can review it before choosing to make a report.</p></article>
+            <article class="panel about-card"><span class="about-icon orange" aria-hidden="true">⌖</span><h2>Why location matters</h2><p>If you allow location access, the report can be placed on the RoadGuard map. You can choose to submit without a location if you prefer.</p></article>
+            <article class="panel about-card"><span class="about-icon violet" aria-hidden="true">▤</span><h2>Where reports go</h2><p>Reports are recorded in RoadGuard and shown in its shared report list and map. RoadGuard does not automatically send reports to government authorities or emergency services.</p></article>
+          </div>
+          <section class="panel about-limitations"><p class="eyebrow">PLEASE KEEP IN MIND</p><h2>A photo is only one view of the road.</h2><ul><li>Photo analysis can miss damage or highlight something that is not a road issue. Review the image and report details before submitting.</li><li>Severity is estimated from the marked image area. It is not a measurement of depth or a professional road-safety assessment.</li><li>Device location may be approximate. Check the location choice before you submit.</li><li>The shared list is not a personal account history. Reports are visible to everyone who can use this application.</li></ul></section>
+          <details class="panel diagnostics-panel"><summary>Optional technical diagnostics</summary><p class="diagnostics-intro">These service checks are intended for troubleshooting, not for reporting an issue.</p><div class="diagnostic-row"><span>Application service</span><span class="status-pill" id="backendPill">Checking</span><small id="backendReadiness">Checking connection…</small></div><div class="diagnostic-row"><span>Photo analysis</span><span class="status-pill status-muted" id="modelPill">Checking</span><small id="modelReadiness">Checking availability…</small></div><div class="diagnostic-row"><span>Analysis status</span><span id="cameraModelStatus">Checking</span><small id="performanceStatus">Timing details appear after a photo is checked.</small></div></details>
         </section>
       </div>
-      <footer class="app-footer"><span>RoadGuard AI <span>·</span> Road condition intelligence</span><span>Data refreshed from connected backend</span></footer>
+      <footer class="app-footer"><span>RoadGuard AI <span aria-hidden="true">·</span> Community road reports</span><span>Reports are kept in RoadGuard and are not sent to authorities.</span></footer>
     </main>
   </div>
-  <button class="nav-scrim" id="navScrim" type="button" aria-label="Close navigation" hidden></button>
+
+  <dialog class="review-dialog" id="reportReviewDialog" aria-labelledby="reviewTitle">
+    <div class="review-dialog-header"><div><p class="eyebrow">FINAL CHECK</p><h2 id="reviewTitle">Review your road report</h2><p>Check the photo and details. Nothing is submitted until you confirm.</p></div><button class="dialog-close" id="closeReportReview" type="button" aria-label="Close review">×</button></div>
+    <div class="review-summary"><img id="reviewImage" alt="Road photo with possible damage highlighted"><div class="review-details"><span class="review-type" id="reviewCategory">Road issue</span><span class="review-severity" id="reviewSeverity">Severity estimate</span><span class="review-confidence" id="reviewConfidence">Photo match</span></div></div>
+    <section class="review-location"><h3>Choose whether to add a location</h3><p>Location helps place this report on the map. You can leave it out.</p><div class="review-location-status" id="reviewLocationStatus" role="status" aria-live="polite">No location added yet.</div><label class="location-confirm" id="confirmLocationRow" hidden><input id="confirmReviewLocation" type="checkbox" disabled><span id="reviewLocationLabel">Include this approximate location with my report.</span></label><div class="review-location-actions"><button class="button button-secondary" id="reviewLocate" type="button">Use my current location</button><button class="text-button" id="reviewWithoutLocation" type="button">Continue without location</button></div></section>
+    <p class="review-storage-note">This adds the report to RoadGuard. It does not notify a local authority.</p>
+    <div class="review-submit-status" id="reviewSubmitStatus" role="status" aria-live="polite" hidden></div>
+    <div class="review-dialog-actions"><button class="button button-secondary" id="cancelReportReview" type="button">Go back</button><button class="button button-primary" id="submitReviewedReport" type="button" disabled>Confirm and submit</button></div>
+  </dialog>
 </body>
 </html>

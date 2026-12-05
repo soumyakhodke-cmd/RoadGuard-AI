@@ -56,6 +56,58 @@
 .activity-item small { display: block; margin-top: 4px; color: #8192a7; font-size: 8px; }
 .activity-item time { color: #8192a7; font-size: 8px; white-space: nowrap; }
 
+/* Product overview and user-facing report cards */
+.welcome-panel { position: relative; display: flex; min-height: 255px; align-items: center; justify-content: space-between; gap: 22px; overflow: hidden; margin-bottom: 27px; padding: 30px 34px; border: 1px solid #29415d; border-radius: 16px; background: radial-gradient(ellipse at 80% 30%, #173858 0, #101d2e 38%, #101a29 75%); }
+.welcome-copy { position: relative; z-index: 1; max-width: 650px; }
+.welcome-panel h1 { max-width: 620px; margin: 7px 0 12px; font-size: clamp(27px, 3vw, 39px); line-height: 1.13; letter-spacing: -1.2px; }
+.welcome-panel .subheading { max-width: 610px; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 19px; }
+.welcome-note { margin: 13px 0 0; color: #91a5bb; font-size: 10px; line-height: 1.5; }
+.welcome-note span { color: var(--cyan); }
+.welcome-art { position: relative; width: 230px; height: 190px; flex: 0 0 230px; }
+.road-card { position: absolute; top: 27px; left: 64px; width: 104px; height: 126px; transform: rotate(18deg); border: 1px solid #4680ad; border-radius: 25px; background: linear-gradient(160deg,#182f48,#0b1727); box-shadow: 0 18px 38px #03091280; }
+.road-card::before { position: absolute; top: 13px; bottom: 13px; left: 49px; width: 3px; border-radius: 5px; background: repeating-linear-gradient(to bottom,#8ba6bd 0 9px,transparent 9px 16px); content: ""; opacity: .75; }
+.road-card-pin { position: absolute; top: 34px; left: 14px; color: var(--cyan); font-size: 24px; }
+.road-card-line { position: absolute; right: 13px; left: 13px; height: 1px; background: #365673; }
+.line-one { top: 68px; }.line-two { top: 92px; }
+.road-card-dot { position: absolute; width: 8px; height: 8px; border: 2px solid #d9f7ff; border-radius: 50%; background: var(--blue); }
+.dot-one { top: 27px; right: 23px; }.dot-two { right: 23px; bottom: 23px; background: var(--orange); }
+.road-orbit { position: absolute; border: 1px solid #3a668599; border-radius: 50%; transform: rotate(-23deg); }
+.orbit-one { inset: 18px 4px 24px 15px; }.orbit-two { inset: 2px 24px 10px 0; }
+.welcome-art-label { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 7px; color: #9db7cd; font-size: 9px; white-space: nowrap; }
+.welcome-art-label i { width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); }
+.section-intro { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 22px 0 13px; }
+.section-intro h2 { margin: 2px 0 5px; font-size: 18px; }
+.section-intro p:not(.eyebrow) { margin: 0; color: var(--muted); font-size: 10px; }
+.recent-issues { display: grid; gap: 9px; margin-top: 14px; }
+.recent-issue-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; padding: 9px; border: 1px solid #203149; border-radius: 10px; background: #0c1726; }
+.report-photo { width: 96px; height: 69px; border-radius: 7px; background: #111f30; object-fit: cover; }
+.report-photo-empty { display: grid; place-items: center; color: #8293a8; font-size: 9px; }
+.recent-issue-body { display: grid; min-width: 0; gap: 5px; }
+.recent-issue-body h3 { margin: 0; font-size: 12px; text-transform: capitalize; }
+.recent-issue-body time, .recent-issue-body small { color: #8798ad; font-size: 9px; }
+.severity-chip { padding: 3px 7px; border: 1px solid #30435d; border-radius: 999px; background: #15243a; width: fit-content; }
+.severity-chip.severe { color: #ff9da1; }.severity-chip.moderate { color: #f2d17b; }.severity-chip.minor { color: #7addb7; }
+.map-preview-panel { margin: 17px 0; padding: 17px; }
+.map-preview-wrap { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
+#dashboardMap { height: 270px; background: #101b29; }
+.map-preview-wrap .map-empty { z-index: 400; }
+.map-footer { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px 0; color: #8798ad; font-size: 9px; }
+.how-section { margin: 30px 0; }
+.how-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.how-card { min-width: 0; padding: 17px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.how-card>span { color: var(--cyan); font-size: 10px; font-weight: 750; letter-spacing: 1px; }
+.how-card h3 { margin: 11px 0 7px; font-size: 13px; }.how-card p { margin: 0; color: #8fa0b5; font-size: 10px; line-height: 1.6; }
+.content-state { padding: 24px 12px; color: #91a2b6; font-size: 11px; text-align: center; }
+.about-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; margin: 20px 0; }
+.about-card { padding: 19px; }.about-card h2 { margin: 13px 0 8px; font-size: 15px; }.about-card p { margin: 0; color: #9aabbd; font-size: 10px; line-height: 1.7; }
+.about-icon { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 10px; background: #152d45; color: var(--cyan); }.about-icon.orange { color: var(--orange); }.about-icon.violet { color: var(--violet); }
+.about-limitations { padding: 21px; }.about-limitations h2 { margin: 5px 0 11px; font-size: 17px; }.about-limitations ul { display: grid; gap: 9px; padding-left: 19px; color: #9aabbd; font-size: 10px; line-height: 1.6; }
+.diagnostics-panel { margin: 17px 0; padding: 16px 19px; color: #aab9c9; }.diagnostics-panel summary { cursor: pointer; color: #d8e4f1; font-size: 11px; font-weight: 650; }.diagnostics-intro { color: #8798ad; font-size: 10px; }.diagnostic-row { display: grid; grid-template-columns: 150px auto 1fr; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 10px; }.diagnostic-row small { color: #8798ad; }
+
+@media (max-width: 760px) { .welcome-art { width: 155px; flex-basis: 155px; transform: scale(.84); transform-origin: right center; margin-left: -20px; }.about-grid { grid-template-columns: 1fr; }.how-grid { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .welcome-panel { align-items: flex-start; padding: 22px 18px; }.welcome-art { display: none; }.welcome-actions .button { flex: 1 1 auto; }.recent-issue-card { grid-template-columns: 75px minmax(0,1fr); gap: 9px; }.report-photo { width: 75px; height: 66px; }.map-footer { flex-wrap: wrap; }.diagnostic-row { grid-template-columns: 1fr auto; }.diagnostic-row small { grid-column: 1 / -1; } }
+
 @media (max-width: 1100px) {
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-grid, .bottom-grid { grid-template-columns: 1fr; }

@@ -39,7 +39,7 @@ def test_frontend_is_served_from_the_api_origin(client) -> None:
     docs = client.get("/docs")
 
     assert homepage.status_code == 200
-    assert "Live detection" in homepage.text
+    assert "Report an issue" in homepage.text
     assert javascript.status_code == 200
     assert "window.location.origin" in javascript.text
     assert stylesheet.status_code == 200

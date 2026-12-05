@@ -10,15 +10,15 @@ function displayState(state) {
   const label = document.querySelector('#wsStatus');
   const dot = document.querySelector('#wsDot');
   label.textContent = state;
-  dot.className = `pulse-dot ${state === 'Live updates' ? 'online' : state === 'Disconnected' ? 'offline' : ''}`;
+  dot.className = `pulse-dot ${state === 'Live report updates' ? 'online' : state === 'Live updates paused' ? 'offline' : ''}`;
 }
 
 function connect() {
   if (closedByUser) return;
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
-  displayState('Connecting');
+  displayState('Checking for new reports…');
   socket = new WebSocket(`${WS_BASE}/ws/reports`);
-  socket.addEventListener('open', () => { retryDelay = 1000; displayState('Live updates'); });
+  socket.addEventListener('open', () => { retryDelay = 1000; displayState('Live report updates'); });
   socket.addEventListener('message', (event) => {
     try {
       const payload = JSON.parse(event.data);
@@ -26,11 +26,11 @@ function connect() {
     } catch { /* ignore malformed or unrelated frames */ }
   });
   socket.addEventListener('close', () => scheduleReconnect());
-  socket.addEventListener('error', () => { displayState('Disconnected'); socket?.close(); });
+  socket.addEventListener('error', () => { displayState('Live updates paused'); socket?.close(); });
 }
 
 function scheduleReconnect() {
-  displayState('Reconnecting');
+  displayState('Trying to reconnect…');
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, retryDelay);
   retryDelay = Math.min(retryDelay * 2, 30000);
