@@ -2,6 +2,7 @@
 
 import base64
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import cv2
@@ -45,6 +46,10 @@ class ImageInferenceError(RuntimeError):
     """Raised when model inference fails for a valid decoded image."""
 
 
+class InferenceBusyError(RuntimeError):
+    """Raised instead of queueing more work while the single model is busy."""
+
+
 class RoadDamageModel:
     """A model holder created once for an application lifespan."""
 
@@ -52,6 +57,7 @@ class RoadDamageModel:
         self.model_path = model_path or settings.model_path
         self.model: Any | None = None
         self.load_error: str | None = None
+        self._inference_lock = Lock()
 
     def load(self) -> None:
         """Load the local checkpoint once; keep the API available if loading fails."""
@@ -85,6 +91,14 @@ class RoadDamageModel:
     def predict(self, image: np.ndarray) -> InferenceResponse:
         if self.model is None:
             raise ModelUnavailableError("The segmentation model is unavailable.")
+        if not self._inference_lock.acquire(blocking=False):
+            raise InferenceBusyError("The image checker is busy.")
+        try:
+            return self._predict_unlocked(image)
+        finally:
+            self._inference_lock.release()
+
+    def _predict_unlocked(self, image: np.ndarray) -> InferenceResponse:
         try:
             # retina_masks returns masks at source-image dimensions, making the
             # pixel-area fraction comparable to the actual input image.

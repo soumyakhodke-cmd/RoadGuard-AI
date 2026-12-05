@@ -74,13 +74,16 @@ document.querySelector('#analyzeRoadImage').addEventListener('click', analyzeUpl
 document.querySelector('#cameraSelect').addEventListener('change', () => { if (!document.querySelector('#stopCamera').disabled) startCamera(); });
 window.addEventListener('hashchange', () => showSection(location.hash.slice(1) || 'dashboard'));
 
-startReportSocket((report) => {
+function refreshAfterReport(report) {
   addActivity(report);
   refreshDashboard();
   refreshMapPreview();
   if (mapLoaded) refreshMap();
   if (reportsLoaded) refreshReports();
-});
+}
+
+window.addEventListener('roadguard:report-saved', (event) => refreshAfterReport(event.detail));
+startReportSocket(refreshAfterReport);
 refreshReadiness();
 refreshDashboard();
 const initialSection = location.hash.slice(1);

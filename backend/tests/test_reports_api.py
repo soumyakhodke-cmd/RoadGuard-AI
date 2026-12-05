@@ -5,8 +5,16 @@ import base64
 
 import cv2
 import numpy as np
+from concurrent.futures import ThreadPoolExecutor
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
+from app.database import Base
+from app.models import Report
+from app.schemas.report import ReportCreate
+from app.services.report_service import DuplicateReportError, create_report
 
 
 def sample_report(**overrides):
@@ -117,6 +125,96 @@ def test_duplicate_report_returns_existing_report_id(client) -> None:
     assert duplicate.json()["duplicate"] is True
     assert duplicate.json()["existing_report_id"] == first.json()["id"]
     assert len(client.get("/api/v1/reports").json()) == 1
+
+
+def automatic_report(**overrides):
+    image = np.zeros((12, 12, 3), dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    now = datetime.now(timezone.utc)
+    payload = {
+        "confidence": 0.82,
+        "annotated_image_data": base64.b64encode(encoded).decode("ascii"),
+        "annotated_image_media_type": "image/png",
+        "location_accuracy_m": 12.0,
+        "location_timestamp": now.isoformat(),
+        "detection_timestamp": now.isoformat(),
+        "segmentation_polygon": [[1, 1], [10, 1], [10, 10], [1, 10]],
+        "auto_generated": True,
+        "idempotency_key": "a1b2c3d4-e5f6-4789-aaaa-0123456789ab",
+    }
+    payload.update(overrides)
+    return sample_report(**payload)
+
+
+def test_automatic_report_stores_fresh_gps_and_segmentation(client) -> None:
+    with client.websocket_connect("/ws/reports") as websocket:
+        response = client.post("/api/v1/reports", json=automatic_report())
+        event = websocket.receive_json()
+    assert response.status_code == 201
+    assert event["event"] == "report_created"
+    assert event["report"]["id"] == response.json()["id"]
+    report = response.json()
+    saved_path = settings.report_image_dir / f"{report['id']}.png"
+    try:
+        assert report["auto_generated"] is True
+        assert report["location_accuracy_m"] == 12.0
+        assert report["location_timestamp"]
+        assert report["detection_timestamp"]
+        assert report["segmentation_polygon"] == [[1.0, 1.0], [10.0, 1.0], [10.0, 10.0], [1.0, 10.0]]
+        assert client.get(report["image_reference"]).status_code == 200
+    finally:
+        saved_path.unlink(missing_ok=True)
+
+
+def test_automatic_report_idempotency_returns_same_saved_report(client) -> None:
+    payload = automatic_report()
+    first = client.post("/api/v1/reports", json=payload)
+    retry = client.post("/api/v1/reports", json=payload)
+
+    assert first.status_code == 201
+    assert retry.status_code == 200
+    assert retry.headers["idempotent-replay"] == "true"
+    assert retry.json()["id"] == first.json()["id"]
+    assert len(client.get("/api/v1/reports").json()) == 1
+    (settings.report_image_dir / f"{first.json()['id']}.png").unlink(missing_ok=True)
+
+
+def test_automatic_report_rejects_stale_or_inaccurate_location(client) -> None:
+    stale = automatic_report(location_timestamp=(datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat())
+    inaccurate = automatic_report(idempotency_key="b1b2c3d4-e5f6-4789-aaaa-0123456789ab", location_accuracy_m=80)
+    no_location = automatic_report(idempotency_key="c1b2c3d4-e5f6-4789-aaaa-0123456789ab", latitude=None, longitude=None)
+    low_confidence = automatic_report(idempotency_key="d1b2c3d4-e5f6-4789-aaaa-0123456789ab", confidence=0.4)
+
+    assert client.post("/api/v1/reports", json=stale).status_code == 422
+    assert client.post("/api/v1/reports", json=inaccurate).status_code == 422
+    assert client.post("/api/v1/reports", json=no_location).status_code == 422
+    assert client.post("/api/v1/reports", json=low_confidence).status_code == 422
+    assert client.get("/api/v1/reports").json() == []
+
+
+def test_simultaneous_nearby_reports_are_serialized(tmp_path) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'concurrent-reports.db'}", poolclass=NullPool)
+    Base.metadata.create_all(bind=engine)
+    sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    payload = ReportCreate(damage_type="Pothole", latitude=19.076, longitude=72.877)
+
+    def create_once():
+        with sessions() as db:
+            try:
+                report, created = create_report(db, payload)
+                return "created" if created else "replayed", report.id
+            except DuplicateReportError as error:
+                return "duplicate", error.existing_report_id
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _index: create_once(), range(2)))
+        assert sum(result[0] == "created" for result in results) == 1
+        assert sum(result[0] == "duplicate" for result in results) == 1
+        assert results[0][1] == results[1][1]
+    finally:
+        engine.dispose()
 
 
 def test_websocket_receives_new_report(client) -> None:

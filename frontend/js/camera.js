@@ -1,5 +1,6 @@
 import { api } from './api.js';
-import { getCurrentLocation } from './gps.js';
+import { getCurrentLocation, watchCurrentLocation } from './gps.js';
+import { StableDetectionTracker } from './detection-tracker.js';
 
 let activeStream = null;
 let captureTimer = null;
@@ -8,20 +9,40 @@ let runId = 0;
 let predictionInFlight = false;
 let reportSubmissionInFlight = false;
 let lastFrameCompletedAt = null;
+let errorRetryDelay = 500;
 let reportDraft = null;
 let draftLocation = null;
 let locationChoiceMade = false;
+let gpsWatchStop = null;
+let currentGpsFix = null;
+let automaticReporting = false;
+let autoReportQueue = [];
+let autoReportQueueRunning = false;
+let autoReportController = null;
+let autoReportGeneration = 0;
+let sessionStableCount = 0;
+let sessionSavedCount = 0;
+let sessionDuplicateCount = 0;
+let lastInferenceError = false;
+let lastRenderedDetectionSignature = null;
+let latestDetections = [];
+let latestAnnotatedImage = null;
+const AUTO_REPORT_MIN_CONFIDENCE = 0.65;
+const GPS_MAX_AGE_MS = 30_000;
+const GPS_MAX_ACCURACY_M = 50;
+const detectionTracker = new StableDetectionTracker({ requiredFrames: 3, minimumConfidence: AUTO_REPORT_MIN_CONFIDENCE });
+const inferenceCanvas = document.createElement('canvas');
+const inferenceCanvasContext = inferenceCanvas.getContext('2d');
 
-// Override before app.js loads with window.ROADGUARD_CAPTURE_INTERVAL_MS.
-// A 200 ms minimum caps capture at 5 FPS; processing time is added to this interval.
-const CAPTURE_INTERVAL_MS = Math.max(200, Number(window.ROADGUARD_CAPTURE_INTERVAL_MS) || 1000);
+// Target a five-per-second request cadence when processing and network allow it.
+// Slow responses reduce real throughput without queuing stale camera frames.
+const TARGET_FRAME_INTERVAL_MS = Math.max(200, Number(window.ROADGUARD_CAPTURE_INTERVAL_MS) || 200);
 
 const video = document.querySelector('#cameraVideo');
 const placeholder = document.querySelector('#cameraPlaceholder');
 const message = document.querySelector('#cameraMessage');
 const select = document.querySelector('#cameraSelect');
 const annotatedFrame = document.querySelector('#annotatedFrame');
-const cameraStage = document.querySelector('#cameraStage');
 const predictionStatus = document.querySelector('#predictionStatus');
 const detectionHeadline = document.querySelector('#detectionHeadline');
 const detectionCount = document.querySelector('#detectionCount');
@@ -31,6 +52,12 @@ const performanceStatus = document.querySelector('#performanceStatus');
 const uploadInput = document.querySelector('#roadImageUpload');
 const uploadButton = document.querySelector('#analyzeRoadImage');
 const uploadStatus = document.querySelector('#uploadStatus');
+const autoReportToggle = document.querySelector('#autoReportToggle');
+const autoReportStatus = document.querySelector('#autoReportStatus');
+const gpsSessionStatus = document.querySelector('#gpsSessionStatus');
+const sessionDetectionCount = document.querySelector('#sessionDetectionCount');
+const sessionSavedCountElement = document.querySelector('#sessionSavedCount');
+const sessionDuplicateCountElement = document.querySelector('#sessionDuplicateCount');
 let selectedPreviewUrl = null;
 
 uploadInput.addEventListener('change', () => {
@@ -63,49 +90,228 @@ function clearPrediction() {
   detectionList.append(empty);
   annotatedFrame.hidden = true;
   annotatedFrame.removeAttribute('src');
-  cameraStage.classList.remove('has-annotation');
+  latestDetections = [];
+  latestAnnotatedImage = null;
+  lastRenderedDetectionSignature = null;
 }
 
-function showDetections(result, timing = {}) {
+function updateSessionMetrics() {
+  sessionDetectionCount.textContent = String(sessionStableCount);
+  sessionSavedCountElement.textContent = String(sessionSavedCount);
+  sessionDuplicateCountElement.textContent = String(sessionDuplicateCount);
+}
+
+function freshGpsFix() {
+  if (!currentGpsFix
+      || !Number.isFinite(currentGpsFix.latitude)
+      || !Number.isFinite(currentGpsFix.longitude)
+      || currentGpsFix.latitude < -90 || currentGpsFix.latitude > 90
+      || currentGpsFix.longitude < -180 || currentGpsFix.longitude > 180
+      || !Number.isFinite(currentGpsFix.accuracy)) return null;
+  const fixTime = Date.parse(currentGpsFix.timestamp);
+  if (!Number.isFinite(fixTime)) return null;
+  const ageMs = Date.now() - fixTime;
+  if (ageMs < -5000 || ageMs > GPS_MAX_AGE_MS || currentGpsFix.accuracy > GPS_MAX_ACCURACY_M) return null;
+  return currentGpsFix;
+}
+
+function updateGpsReadiness() {
+  if (!automaticReporting) return;
+  const fix = freshGpsFix();
+  if (!fix) {
+    gpsSessionStatus.textContent = currentGpsFix?.accuracy > GPS_MAX_ACCURACY_M
+      ? `Location accuracy is too low (±${Math.round(currentGpsFix.accuracy)} m). Move to an open area and wait for a better fix.`
+      : 'Waiting for a reliable GPS location. Automatic reporting is paused.';
+    autoReportStatus.textContent = 'Automatic saving is on, but paused until a fresh, accurate location is available.';
+    return;
+  }
+  gpsSessionStatus.textContent = `Location ready (approx. ±${Math.round(fix.accuracy)} m).`;
+  autoReportStatus.textContent = 'Automatic saving is on. Road issues must appear consistently before a report is saved.';
+}
+
+function stopAutomaticReporting({ turnToggleOff = true, messageText = 'Automatic saving is off.' } = {}) {
+  autoReportGeneration += 1;
+  automaticReporting = false;
+  gpsWatchStop?.(); gpsWatchStop = null; currentGpsFix = null;
+  autoReportQueue = [];
+  autoReportController?.abort(); autoReportController = null;
+  detectionTracker.reset();
+  if (turnToggleOff) autoReportToggle.checked = false;
+  autoReportToggle.disabled = !activeStream;
+  document.querySelector('#autoReportToggleLabel').textContent = 'Off';
+  autoReportStatus.textContent = messageText;
+  gpsSessionStatus.textContent = 'Location is not active.';
+}
+
+function startAutomaticReporting() {
+  if (!activeStream) {
+    autoReportToggle.checked = false;
+    autoReportStatus.textContent = 'Open the camera before turning on automatic saving.';
+    return;
+  }
+  if (automaticReporting) return;
+  automaticReporting = true;
+  autoReportGeneration += 1;
+  detectionTracker.reset(); autoReportQueue = [];
+  sessionStableCount = 0; sessionSavedCount = 0; sessionDuplicateCount = 0; updateSessionMetrics();
+  document.querySelector('#autoReportToggleLabel').textContent = 'On';
+  gpsSessionStatus.textContent = 'Requesting location permission…';
+  autoReportStatus.textContent = 'Automatic saving is on. Waiting for a reliable GPS location. Automatic reporting is paused.';
+  gpsWatchStop = watchCurrentLocation(
+    (fix) => {
+      if (!automaticReporting) return;
+      currentGpsFix = fix;
+      updateGpsReadiness();
+    },
+    (error) => {
+      if (!automaticReporting) return;
+      currentGpsFix = null;
+      gpsSessionStatus.textContent = error.message;
+      autoReportStatus.textContent = 'Automatic reporting is paused. Camera checks continue; allow location access or turn automatic saving off.';
+    },
+  );
+}
+
+function makeIdempotencyKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const values = crypto.getRandomValues(new Uint8Array(16));
+  return [...values].map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+function considerAutomaticReports(detections, annotatedImage, capturedAt, run) {
+  if (!automaticReporting) return;
+  if (!annotatedImage?.data || annotatedImage.media_type !== 'image/png') {
+    autoReportStatus.textContent = 'The checked photo could not be prepared, so no automatic report was saved.';
+    return;
+  }
+  const readyTracks = detectionTracker.observe(detections);
+  for (const track of readyTracks) {
+    if (!track.countedStable) { track.countedStable = true; sessionStableCount += 1; updateSessionMetrics(); }
+    track.annotatedImage = annotatedImage;
+    track.detectionTimestamp = capturedAt;
+    if (track.reported || track.pending || autoReportQueue.includes(track)) continue;
+    if (!freshGpsFix()) { updateGpsReadiness(); continue; }
+    track.idempotencyKey ||= makeIdempotencyKey();
+    autoReportQueue.push({ track, run, generation: autoReportGeneration });
+  }
+  void drainAutomaticReportQueue();
+}
+
+async function drainAutomaticReportQueue() {
+  if (autoReportQueueRunning) return;
+  autoReportQueueRunning = true;
+  try {
+    while (autoReportQueue.length) {
+      const { track, run, generation } = autoReportQueue.shift();
+      if (!automaticReporting || run !== runId || generation !== autoReportGeneration || track.reported || track.pending) continue;
+      const fix = freshGpsFix();
+      if (!fix) { updateGpsReadiness(); continue; }
+      track.pending = true;
+      const controller = new AbortController(); autoReportController = controller;
+      autoReportStatus.textContent = `Saving a verified ${track.detection.class_name} report…`;
+      try {
+        const report = await api.createReport({
+          damage_type: track.detection.class_name === 'pothole' ? 'Pothole' : 'Crack',
+          confidence: track.detection.confidence,
+          severity: track.detection.severity,
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          location_accuracy_m: fix.accuracy,
+          location_timestamp: fix.timestamp,
+          detection_timestamp: track.detectionTimestamp,
+          segmentation_polygon: track.detection.segmentation_polygon,
+          auto_generated: true,
+          idempotency_key: track.idempotencyKey,
+          annotated_image_data: track.annotatedImage?.data,
+          annotated_image_media_type: track.annotatedImage?.media_type || 'image/png',
+        }, { signal: controller.signal });
+        track.reported = true;
+        if (!report._idempotentReplay) {
+          window.dispatchEvent(new CustomEvent('roadguard:report-saved', { detail: report }));
+        }
+        if (generation === autoReportGeneration) {
+          if (report._idempotentReplay) {
+            sessionDuplicateCount += 1;
+            autoReportStatus.textContent = 'This road issue was already saved. No duplicate report was added.';
+          } else {
+            sessionSavedCount += 1;
+            autoReportStatus.textContent = 'Report saved successfully.';
+          }
+          updateSessionMetrics();
+        }
+      } catch (error) {
+        if (error.status === 409 && generation === autoReportGeneration) {
+          track.reported = true; sessionDuplicateCount += 1; updateSessionMetrics();
+          autoReportStatus.textContent = 'This road issue has already been recorded nearby.';
+        } else if (error.name !== 'AbortError' && automaticReporting && generation === autoReportGeneration) {
+          autoReportStatus.textContent = 'We could not save this report yet. RoadGuard will retry if the issue is still visible.';
+        }
+      } finally {
+        track.pending = false;
+        if (autoReportController === controller) autoReportController = null;
+      }
+    }
+  } finally { autoReportQueueRunning = false; }
+}
+
+autoReportToggle.addEventListener('change', () => {
+  if (autoReportToggle.checked) startAutomaticReporting();
+  else stopAutomaticReporting();
+});
+
+function showDetections(result, timing = {}, capturedAt = new Date().toISOString(), liveFrame = false, run = runId) {
   updateReportStep(2);
   detectionCount.textContent = String(result.detection_count);
+  latestDetections = result.detections;
+  latestAnnotatedImage = result.annotated_image;
   if (result.annotated_image?.data && result.annotated_image?.media_type) {
     annotatedFrame.src = `data:${result.annotated_image.media_type};base64,${result.annotated_image.data}`;
     annotatedFrame.hidden = false;
-    cameraStage.classList.add('has-annotation');
   }
 
-  detectionList.replaceChildren();
+  if (liveFrame) considerAutomaticReports(result.detections, result.annotated_image, capturedAt, run);
   if (Number.isFinite(timing.responseMs)) {
     const fps = Number.isFinite(timing.effectiveFps) ? ` · ${timing.effectiveFps.toFixed(2)} end-to-end FPS` : '';
     performanceStatus.textContent = `${timing.responseMs.toFixed(0)} ms response${fps}`;
   }
   if (result.detection_count === 0) {
-    const empty = document.createElement('li');
-    empty.className = 'detection-empty';
-    empty.textContent = 'No damage detected in this frame.';
-    detectionList.append(empty);
+    if (lastRenderedDetectionSignature !== 'empty') {
+      const empty = document.createElement('li');
+      empty.className = 'detection-empty';
+      empty.textContent = 'No damage detected in this frame.';
+      detectionList.replaceChildren(empty);
+      lastRenderedDetectionSignature = 'empty';
+    }
     setPredictionStatus('No damage detected in the latest frame.', 'No damage detected');
     return;
   }
 
-  for (const detection of result.detections) {
-    const item = document.createElement('li');
-    const name = document.createElement('strong');
-    name.textContent = detection.class_name;
-    const confidence = document.createElement('span');
-    confidence.textContent = `${(detection.confidence * 100).toFixed(1)}% confidence`;
-    const severity = document.createElement('span');
-    const areaPercent = (detection.mask_area_ratio * 100).toFixed(2);
-    severity.textContent = `${detection.severity} · ${areaPercent}% of image`;
-    severity.className = `detection-severity ${(detection.severity || '').toLowerCase()}`;
-    const reportButton = document.createElement('button');
-    reportButton.type = 'button';
-    reportButton.className = 'button button-secondary report-detection-button';
-    reportButton.textContent = 'Review report';
-    reportButton.addEventListener('click', () => openReportReview(detection, result.annotated_image));
-    item.append(name, confidence, severity, reportButton);
-    detectionList.append(item);
+  const signature = result.detections.map((detection) => [
+    detection.class_name,
+    detection.confidence.toFixed(2),
+    detection.severity,
+    Math.round(detection.bounding_box.x1 / 16),
+    Math.round(detection.bounding_box.y1 / 16),
+    Math.round(detection.bounding_box.x2 / 16),
+    Math.round(detection.bounding_box.y2 / 16),
+  ].join(':')).join('|');
+  if (signature !== lastRenderedDetectionSignature) {
+    detectionList.replaceChildren();
+    result.detections.forEach((detection, index) => {
+      const item = document.createElement('li');
+      const name = document.createElement('strong'); name.textContent = detection.class_name;
+      const confidence = document.createElement('span'); confidence.textContent = `${(detection.confidence * 100).toFixed(1)}% confidence`;
+      const severity = document.createElement('span');
+      const areaPercent = (detection.mask_area_ratio * 100).toFixed(2);
+      severity.textContent = `${detection.severity} · ${areaPercent}% of image`;
+      severity.className = `detection-severity ${(detection.severity || '').toLowerCase()}`;
+      const reportButton = document.createElement('button');
+      reportButton.type = 'button'; reportButton.className = 'button button-secondary report-detection-button';
+      reportButton.textContent = 'Review report';
+      reportButton.addEventListener('click', () => openReportReview(latestDetections[index], latestAnnotatedImage));
+      item.append(name, confidence, severity, reportButton); detectionList.append(item);
+    });
+    lastRenderedDetectionSignature = signature;
   }
   setPredictionStatus('Latest annotated camera frame is shown.', `${result.detection_count} damage detection${result.detection_count === 1 ? '' : 's'}`);
 }
@@ -174,30 +380,33 @@ document.querySelector('#reportReviewDialog').addEventListener('close', () => { 
 
 async function captureBlob() {
   if (!video.videoWidth || !video.videoHeight) return null;
-  const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-  canvas.width = Math.round(video.videoWidth * scale);
-  canvas.height = Math.round(video.videoHeight * scale);
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Could not prepare the camera frame.');
-  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+  const width = Math.round(video.videoWidth * scale);
+  const height = Math.round(video.videoHeight * scale);
+  if (inferenceCanvas.width !== width || inferenceCanvas.height !== height) {
+    inferenceCanvas.width = width;
+    inferenceCanvas.height = height;
+  }
+  if (!inferenceCanvasContext) throw new Error('Could not prepare the camera frame.');
+  inferenceCanvasContext.drawImage(video, 0, 0, width, height);
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Could not capture a camera frame.')), 'image/jpeg', 0.9);
+    inferenceCanvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Could not capture a camera frame.')), 'image/jpeg', 0.78);
   });
 }
 
-function scheduleNext(run) {
+function scheduleNext(run, delayMs = TARGET_FRAME_INTERVAL_MS) {
   if (run !== runId || !activeStream) return;
-  captureTimer = window.setTimeout(() => predictCurrentFrame(run), CAPTURE_INTERVAL_MS);
+  captureTimer = window.setTimeout(() => predictCurrentFrame(run), Math.max(0, delayMs));
 }
 
 async function predictCurrentFrame(run) {
   if (run !== runId || !activeStream || predictionInFlight) return;
   predictionInFlight = true;
-    setPredictionStatus('Checking the latest camera frame…', 'Photo check in progress');
+  setPredictionStatus('Checking the latest camera frame…', 'Photo check in progress');
 
   let controller = null;
   const startedAt = performance.now();
+  const capturedAt = new Date().toISOString();
   try {
     const frame = await captureBlob();
     if (run !== runId || !activeStream) return;
@@ -212,22 +421,36 @@ async function predictCurrentFrame(run) {
     if (run === runId) {
       const effectiveFps = lastFrameCompletedAt === null ? undefined : 1000 / (completedAt - lastFrameCompletedAt);
       lastFrameCompletedAt = completedAt;
-      showDetections(result, { responseMs: completedAt - startedAt, effectiveFps });
+      lastInferenceError = false;
+      showDetections(result, { responseMs: completedAt - startedAt, effectiveFps }, capturedAt, true, run);
     }
   } catch (error) {
     if (error.name === 'AbortError' || run !== runId) return;
+    if (automaticReporting) {
+      stopAutomaticReporting({ messageText: 'Automatic reporting paused because the photo check did not complete. The camera can keep running.' });
+    }
     if (error.status === 503) {
+      lastInferenceError = true;
       setPredictionStatus('Photo checking is temporarily unavailable. Please try again later.', 'Photo check unavailable');
     } else if (!error.status || error.status >= 500) {
+      lastInferenceError = true;
       setPredictionStatus('We could not reach the photo checking service. Please try again later.', 'Photo check unavailable');
     } else {
+      lastInferenceError = true;
       setPredictionStatus('We could not check this photo. Try another image.', 'Photo check unavailable');
     }
   } finally {
     if (controller && activeController === controller) activeController = null;
     if (run === runId) {
       predictionInFlight = false;
-      scheduleNext(run);
+      if (lastInferenceError) {
+        errorRetryDelay = Math.min(Math.max(errorRetryDelay * 2, 1000), 5000);
+        scheduleNext(run, errorRetryDelay);
+      } else {
+        const elapsed = performance.now() - startedAt;
+        errorRetryDelay = 500;
+        scheduleNext(run, Math.max(0, TARGET_FRAME_INTERVAL_MS - elapsed));
+      }
     }
   }
 }
@@ -317,6 +540,7 @@ export async function startCamera() {
   }
 
   stopCamera();
+  lastFrameCompletedAt = null; errorRetryDelay = 500; lastInferenceError = false;
   const requestRun = runId;
   const selected = select.selectedOptions[0];
   const deviceId = select.value.startsWith('device:') ? select.value.slice(7) : '';
@@ -327,10 +551,21 @@ export async function startCamera() {
   setPredictionStatus('Allow camera access to start checking the road.', 'Camera starting');
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facingMode } },
-      audio: false,
-    });
+    const videoConstraints = {
+      width: { ideal: 640 },
+      height: { ideal: 480 },
+      frameRate: { ideal: 30, max: 30 },
+    };
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { ...videoConstraints, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facingMode } }) },
+        audio: false,
+      });
+    } catch (error) {
+      if (!deviceId || !['OverconstrainedError', 'NotFoundError'].includes(error.name)) throw error;
+      stream = await navigator.mediaDevices.getUserMedia({ video: { ...videoConstraints, facingMode: { ideal: facingMode } }, audio: false });
+    }
     if (requestRun !== runId) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -344,6 +579,11 @@ export async function startCamera() {
     document.querySelector('#cameraOverlayTag').hidden = false;
     document.querySelector('#cameraStateText').textContent = 'Camera is on';
     document.querySelector('#cameraStateDot').classList.add('active');
+    autoReportToggle.disabled = false;
+    autoReportStatus.textContent = 'Automatic saving is off. Turn it on only if you want stable road issues saved with a fresh location.';
+    stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
+      if (activeStream === stream && requestRun === runId) stopCamera();
+    }, { once: true }));
     setPredictionStatus('Checking the road view…', 'Photo check in progress');
     await populateCameras(facingMode);
     if (requestRun !== runId) return;
@@ -362,6 +602,7 @@ export async function startCamera() {
 }
 
 export function stopCamera({ clearResults = true } = {}) {
+  stopAutomaticReporting({ messageText: 'Camera and location are off. Automatic saving has stopped.' });
   runId += 1;
   if (captureTimer !== null) window.clearTimeout(captureTimer);
   captureTimer = null;
@@ -376,6 +617,7 @@ export function stopCamera({ clearResults = true } = {}) {
   document.querySelector('#cameraOverlayTag').hidden = true;
   document.querySelector('#startCamera').disabled = false;
   document.querySelector('#stopCamera').disabled = true;
+  autoReportToggle.disabled = true;
   document.querySelector('#cameraStateText').textContent = 'Camera stopped';
   document.querySelector('#cameraStateDot').classList.remove('active');
   if (uploadButton.disabled) uploadStatus.textContent = 'Photo check stopped.';
@@ -387,3 +629,6 @@ export function stopCamera({ clearResults = true } = {}) {
 }
 
 window.addEventListener('pagehide', stopCamera);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && activeStream) stopCamera();
+});

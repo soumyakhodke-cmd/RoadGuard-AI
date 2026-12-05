@@ -20,8 +20,7 @@
 .upload-preview { display: block; width: min(100%,360px); max-height: 240px; margin: 12px 0; border: 1px solid var(--line-strong); border-radius: 9px; object-fit: contain; background: #07101c; }
 .upload-preview[hidden] { display: none; }
 .camera-placeholder span:last-child { max-width: 250px; color: #8192a7; font-size: 10px; line-height: 1.5; }
-.camera-stage .annotated-frame { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #080f19; }
-.camera-stage .annotated-frame[hidden] { display: none; }
+.annotated-result { display: block; width: 100%; max-height: 250px; margin: 12px 0; border: 1px solid var(--line-strong); border-radius: 9px; background: #080f19; object-fit: contain; }
 .camera-overlay-tag { position: absolute; z-index: 2; top: 13px; left: 13px; padding: 7px 9px; border: 1px solid #40536b; border-radius: 7px; color: #e5edf6; background: #101b2bdb; font-size: 8px; font-weight: 750; letter-spacing: .7px; }
 .camera-overlay-tag i { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--green); vertical-align: 1px; }
 .camera-controls { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -29,6 +28,13 @@
 .camera-controls .button:disabled { opacity: .5; cursor: not-allowed; }
 .camera-notice { max-width: 245px; margin: 0 0 0 auto; color: #8192a7; font-size: 9px; line-height: 1.55; }
 .camera-message { padding: 11px 16px; border-top: 1px solid #68404a; color: #ffb0b3; background: #301e29; font-size: 10px; line-height: 1.5; }
+.auto-report-panel { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px 20px; margin: 14px 0; padding: 17px; border: 1px solid #2a4059; border-radius: 12px; background: #101c2b; }
+.auto-report-copy h2 { margin: 2px 0 6px; font-size: 15px; }.auto-report-copy p:last-child { max-width: 670px; margin: 0; color: #9aabbd; font-size: 10px; line-height: 1.6; }
+.auto-report-toggle { display: flex; min-width: 150px; min-height: 50px; align-items: center; gap: 9px; cursor: pointer; }.auto-report-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }.auto-report-toggle>span:last-child { display: grid; gap: 3px; }.auto-report-toggle strong { color: #e0eaf5; font-size: 11px; }.auto-report-toggle small { color: #8294a9; font-size: 9px; }
+.toggle-ui { position: relative; width: 43px; height: 25px; flex: 0 0 43px; border: 1px solid #40516a; border-radius: 999px; background: #182438; transition: background .16s ease; }.toggle-ui::after { position: absolute; top: 3px; left: 3px; width: 17px; height: 17px; border-radius: 50%; background: #9aabbd; content: ""; transition: transform .16s ease, background .16s ease; }.auto-report-toggle input:checked + .toggle-ui { border-color: #178b83; background: #11655f; }.auto-report-toggle input:checked + .toggle-ui::after { transform: translateX(18px); background: #e3fffa; }.auto-report-toggle input:focus-visible + .toggle-ui { outline: 3px solid #58a6ff9c; outline-offset: 3px; }.auto-report-toggle input:disabled + .toggle-ui { opacity: .45; cursor: not-allowed; }
+.auto-report-status,.gps-session-status { grid-column: 1 / -1; margin: 0; padding: 9px 10px; border-radius: 8px; color: #b7c8da; background: #0b1725; font-size: 10px; line-height: 1.5; }.gps-session-status { color: #94a9bc; }
+.auto-report-metrics { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 18px; color: #91a4b8; font-size: 9px; }.auto-report-metrics strong { color: #d9e6f3; font-size: 13px; }
+.auto-report-toggle:has(input:disabled) { cursor: not-allowed; }
 .image-upload-panel { padding: 17px 16px; }
 .image-upload-panel h2 { margin: 0; color: #e4edf7; font-size: 12px; font-weight: 680; }
 .image-upload-panel p { margin: 6px 0 11px; color: #8799ae; font-size: 9px; line-height: 1.55; }
@@ -75,6 +81,9 @@
   .report-steps li { flex: 1; justify-content: center; gap: 5px; padding: 7px 4px; font-size: 8px; }
   .report-steps li span { width: 17px; height: 17px; flex: 0 0 17px; }
   .camera-side { grid-template-columns: 1fr; }
+  .auto-report-panel { grid-template-columns: minmax(0,1fr); padding: 14px 12px; }
+  .auto-report-toggle { min-width: 0; min-height: 48px; }
+  .auto-report-metrics { gap: 9px 13px; }
   .camera-stage { min-height: 250px; aspect-ratio: 4 / 3; }
   .camera-toolbar { min-height: 56px; padding: 8px 11px; }
   .camera-toolbar select { min-height: 42px; }

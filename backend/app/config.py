@@ -38,6 +38,11 @@ class Settings:
         ]
         self.duplicate_distance_metres = float(os.getenv("ROADGUARD_DUPLICATE_DISTANCE_METRES", "10"))
         self.duplicate_window_seconds = int(os.getenv("ROADGUARD_DUPLICATE_WINDOW_SECONDS", "60"))
+        # Keep these safe report gates aligned with the frontend's visible session rules.
+        self.auto_report_min_confidence = 0.65
+        self.auto_report_gps_max_accuracy_m = 50.0
+        self.auto_report_gps_max_age_seconds = 30
+        self.auto_report_detection_max_age_seconds = 120
         self.recent_window_hours = int(os.getenv("ROADGUARD_RECENT_WINDOW_HOURS", "24"))
 
 

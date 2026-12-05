@@ -23,7 +23,26 @@ function displayPosition(position) {
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
     accuracy: position.coords.accuracy,
+    timestamp: new Date(position.timestamp || Date.now()).toISOString(),
   };
+}
+
+export function watchCurrentLocation(onLocation, onError) {
+  if (!navigator.geolocation) {
+    onError(new Error('Location is unavailable in this browser.'));
+    return () => {};
+  }
+  let watchId;
+  try {
+    watchId = navigator.geolocation.watchPosition(
+      (position) => onLocation(displayPosition(position)),
+      (cause) => onError(locationError(cause)),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
+    );
+  } catch (cause) {
+    onError(new Error('Location permission could not be requested.'));
+  }
+  return () => { if (watchId !== undefined) navigator.geolocation.clearWatch(watchId); };
 }
 
 export function getCurrentLocation() {

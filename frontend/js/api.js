@@ -5,7 +5,8 @@ export const API_BASE = (configuredBase || (isLocalFrontendServer ? localBackend
 export const WS_BASE = API_BASE.replace(/^http/, 'ws');
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers: { Accept: 'application/json', ...(options.headers || {}) } });
+  const { includeMetadata = false, ...fetchOptions } = options;
+  const response = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers: { Accept: 'application/json', ...(fetchOptions.headers || {}) } });
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
     let payload;
@@ -15,17 +16,20 @@ async function request(path, options = {}) {
     error.payload = payload;
     throw error;
   }
-  return response.json();
+  const body = await response.json();
+  return includeMetadata ? { ...body, _httpStatus: response.status, _idempotentReplay: response.headers.get('Idempotent-Replay') === 'true' } : body;
 }
 
 export const api = {
   health: () => request('/health'),
   modelStatus: () => request('/api/v1/ml/status'),
   predictImage: (formData, options = {}) => request('/api/v1/ml/predict', { method: 'POST', body: formData, ...options }),
-  createReport: (report) => request('/api/v1/reports', {
+  createReport: (report, options = {}) => request('/api/v1/reports', {
     method: 'POST',
+    includeMetadata: true,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(report),
+    ...options,
   }),
   reports: (filters = {}) => {
     const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null));

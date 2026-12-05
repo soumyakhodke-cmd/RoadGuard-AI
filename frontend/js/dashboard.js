@@ -70,8 +70,10 @@ export async function refreshReadiness() {
 
 export function addActivity(report) {
   const feed = document.querySelector('#activityFeed');
+  if ([...feed.children].some((item) => item.dataset.reportId === report.id)) return;
   const empty = feed.querySelector('.activity-empty'); if (empty) empty.remove();
   const item = document.createElement('div'); item.className = 'activity-item';
+  item.dataset.reportId = report.id;
   const dot = document.createElement('i'); const content = document.createElement('div');
   const title = document.createElement('strong'); title.textContent = `${report.damage_type} report added`;
   const details = document.createElement('small'); details.textContent = `${report.severity} · Report ${report.id.slice(0, 8).toUpperCase()}`;

@@ -2,11 +2,13 @@
 
 import numpy as np
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.schemas.inference import InferenceResponse, ModelStatus
 from app.services.inference_service import (
     ImageInferenceError,
+    InferenceBusyError,
     ModelUnavailableError,
     RoadDamageModel,
 )
@@ -35,14 +37,20 @@ async def predict_image(
         raise HTTPException(status_code=400, detail="Uploaded image is empty.")
     if len(content) > settings.max_image_bytes:
         raise HTTPException(status_code=413, detail="Image exceeds the configured upload size limit.")
-    decoded = cv2_decode(content)
+    decoded = await run_in_threadpool(cv2_decode, content)
     if decoded is None:
         raise HTTPException(status_code=400, detail="Uploaded file is not a decodable image.")
     height, width = decoded.shape[:2]
     if width * height > settings.max_image_pixels:
         raise HTTPException(status_code=413, detail="Image exceeds the configured pixel limit.")
     try:
-        return get_model_service(request).predict(decoded)
+        return await run_in_threadpool(get_model_service(request).predict, decoded)
+    except InferenceBusyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Image checking is busy. Please retry shortly.",
+            headers={"Retry-After": "1"},
+        ) from exc
     except ModelUnavailableError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ImageInferenceError as exc:

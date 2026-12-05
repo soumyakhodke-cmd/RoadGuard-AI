@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -22,25 +23,47 @@ class DuplicateReportError(Exception):
         super().__init__("A matching report already exists.")
 
 
-def create_report(db: Session, report_data: ReportCreate) -> Report:
-    duplicate = find_duplicate(db, report_data)
-    if duplicate is not None:
-        raise DuplicateReportError(duplicate.id)
-
+def create_report(db: Session, report_data: ReportCreate) -> tuple[Report, bool]:
+    """Create once under a write lock; return the stored row and whether it is new."""
     annotated_image = report_data.annotated_image_data
-    report_fields = report_data.model_dump(
-        exclude={"annotated_image_data", "annotated_image_media_type"}
-    )
-    report = Report(**report_fields)
+    report_fields = report_data.model_dump(exclude={"annotated_image_data", "annotated_image_media_type"})
     image_path: Path | None = None
     try:
+        if db.bind is not None and db.bind.dialect.name == "sqlite":
+            # Serialize duplicate lookup + insert across SQLite connections.
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            db.begin()
+
+        if report_data.idempotency_key:
+            existing = db.scalar(select(Report).where(Report.idempotency_key == report_data.idempotency_key))
+            if existing is not None:
+                db.commit()
+                return existing, False
+
+        duplicate = find_duplicate(db, report_data)
+        if duplicate is not None:
+            raise DuplicateReportError(duplicate.id)
+
+        report = Report(**report_fields)
         db.add(report)
         db.flush()
         if annotated_image:
             image_path, report.image_reference = save_annotated_image(report.id, annotated_image)
         db.commit()
         db.refresh(report)
-        return report
+        return report, True
+    except DuplicateReportError:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        if report_data.idempotency_key:
+            existing = db.scalar(select(Report).where(Report.idempotency_key == report_data.idempotency_key))
+            if existing is not None:
+                return existing, False
+        remove_report_image(image_path)
+        raise
     except Exception:
         db.rollback()
         remove_report_image(image_path)

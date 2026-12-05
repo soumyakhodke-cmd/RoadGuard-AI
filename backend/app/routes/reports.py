@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -40,7 +41,7 @@ def normalize_severity(value: str | None) -> str | None:
 @router.post("", response_model=ReportRead, status_code=status.HTTP_201_CREATED)
 async def create_report_endpoint(payload: ReportCreate, db: DbSession):
     try:
-        report = create_report(db, payload)
+        report, created = await run_in_threadpool(create_report, db, payload)
     except DuplicateReportError as exc:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -51,6 +52,12 @@ async def create_report_endpoint(payload: ReportCreate, db: DbSession):
             },
         )
     report_json = jsonable_encoder(ReportRead.model_validate(report))
+    if not created:
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=report_json,
+            headers={"Idempotent-Replay": "true"},
+        )
     await report_connections.broadcast({"event": "report_created", "report": report_json})
     return report
 
