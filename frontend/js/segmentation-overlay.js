@@ -14,8 +14,15 @@ export function scaleSegmentationPolygon(polygon, sourceWidth, sourceHeight, dis
 
 /** Draw only polygons and labels returned by the live model response. */
 export function drawSegmentationOverlay(canvas, detections, sourceWidth, sourceHeight) {
+  const wasHidden = canvas.hidden;
+  // A display:none canvas measures as 0 × 0, so reveal it before reading its
+  // bounds. Callers clear/hide it again when the response has no valid masks.
+  canvas.hidden = false;
   const bounds = canvas.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return 0;
+  if (!bounds.width || !bounds.height) {
+    canvas.hidden = wasHidden;
+    return 0;
+  }
   const ratio = window.devicePixelRatio || 1;
   const width = Math.round(bounds.width * ratio);
   const height = Math.round(bounds.height * ratio);

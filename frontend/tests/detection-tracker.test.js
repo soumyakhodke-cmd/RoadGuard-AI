@@ -59,10 +59,13 @@ test('segmentation polygon coordinates scale with the displayed video frame', ()
 
 test('overlay draws each actual class polygon and label', () => {
   const calls = { fill: 0, stroke: 0, text: 0 };
+  const assignedStyles = [];
   const context = {
     setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
     fill() { calls.fill += 1; }, stroke() { calls.stroke += 1; }, fillRect() {},
     fillText() { calls.text += 1; }, measureText(text) { return { width: text.length * 6 }; },
+    set fillStyle(value) { assignedStyles.push(value); },
+    set strokeStyle(value) { assignedStyles.push(value); },
   };
   const canvas = { width: 0, height: 0, getBoundingClientRect: () => ({ width: 200, height: 100 }), getContext: () => context };
   const oldWindow = globalThis.window;
@@ -74,6 +77,31 @@ test('overlay draws each actual class polygon and label', () => {
     ], 200, 100);
     assert.equal(count, 2);
     assert.deepEqual(calls, { fill: 2, stroke: 2, text: 2 });
+    assert.ok(assignedStyles.includes('rgba(255, 119, 96, 0.28)'));
+    assert.ok(assignedStyles.includes('rgba(70, 211, 215, 0.30)'));
+  } finally {
+    if (oldWindow === undefined) delete globalThis.window;
+    else globalThis.window = oldWindow;
+  }
+});
+
+test('overlay reveals a hidden canvas before measuring its display bounds', () => {
+  const context = {
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    fill() {}, stroke() {}, fillRect() {}, fillText() {}, measureText() { return { width: 30 }; },
+  };
+  const canvas = {
+    hidden: true,
+    width: 0,
+    height: 0,
+    getBoundingClientRect() { return this.hidden ? { width: 0, height: 0 } : { width: 320, height: 240 }; },
+    getContext: () => context,
+  };
+  const oldWindow = globalThis.window;
+  globalThis.window = { devicePixelRatio: 1 };
+  try {
+    assert.equal(drawSegmentationOverlay(canvas, [sampleDetection()], 640, 480), 1);
+    assert.equal(canvas.hidden, false);
   } finally {
     if (oldWindow === undefined) delete globalThis.window;
     else globalThis.window = oldWindow;

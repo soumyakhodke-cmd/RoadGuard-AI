@@ -23,6 +23,7 @@ let lastInferenceError = false;
 let lastRenderedDetectionSignature = null;
 let latestDetections = [];
 let latestAnnotatedImage = null;
+let latestLiveOverlay = null;
 let overlayStaleTimer = null;
 let previewFrameHandle = null;
 let previewFrameCount = 0;
@@ -50,6 +51,7 @@ const inferenceCanvasContext = inferenceCanvas.getContext('2d');
 
 const video = document.querySelector('#cameraVideo');
 const cameraStage = document.querySelector('#cameraStage');
+const cameraPreviewShell = document.querySelector('#cameraPreviewShell');
 const segmentationOverlay = document.querySelector('#segmentationOverlay');
 const placeholder = document.querySelector('#cameraPlaceholder');
 const message = document.querySelector('#cameraMessage');
@@ -131,9 +133,59 @@ function freshGpsFix(fix) {
 function clearLiveSegmentationOverlay() {
   if (overlayStaleTimer !== null) window.clearTimeout(overlayStaleTimer);
   overlayStaleTimer = null;
+  latestLiveOverlay = null;
   clearSegmentationOverlay(segmentationOverlay);
   segmentationOverlay.hidden = true;
 }
+
+function redrawLatestLiveOverlay() {
+  const latest = latestLiveOverlay;
+  if (!latest) return;
+  const capturedTime = Date.parse(latest.capturedAt);
+  const age = Date.now() - capturedTime;
+  if (latest.run !== runId || !Number.isFinite(capturedTime) || age < -5000 || age > MAX_OVERLAY_AGE_MS) {
+    clearLiveSegmentationOverlay();
+    return;
+  }
+  segmentationOverlay.hidden = false;
+  const rendered = drawSegmentationOverlay(
+    segmentationOverlay,
+    latest.detections,
+    latest.frameSize.width,
+    latest.frameSize.height,
+  );
+  segmentationOverlay.hidden = rendered === 0;
+}
+
+function updateCameraResponsiveLayout() {
+  if (activeStream && video.videoWidth && video.videoHeight) {
+    const availableWidth = cameraPreviewShell.clientWidth;
+    const frameRatio = video.videoWidth / video.videoHeight;
+    const widthForMaximumHeight = 590 * frameRatio;
+    cameraStage.style.width = `${Math.min(availableWidth, widthForMaximumHeight)}px`;
+    cameraStage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+    cameraStage.style.minHeight = '0';
+    cameraStage.style.marginInline = 'auto';
+  }
+  cameraPreviewShell.classList.toggle('confirmation-below-preview', cameraStage.getBoundingClientRect().height < 360);
+  redrawLatestLiveOverlay();
+}
+
+const cameraResizeObserver = typeof ResizeObserver === 'undefined'
+  ? null
+  : new ResizeObserver(updateCameraResponsiveLayout);
+cameraResizeObserver?.observe(cameraStage);
+cameraResizeObserver?.observe(cameraPreviewShell);
+window.addEventListener('resize', updateCameraResponsiveLayout, { passive: true });
+
+function syncCameraAspectRatio() {
+  if (!activeStream || !video.videoWidth || !video.videoHeight) return;
+  cameraStage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+  cameraStage.style.minHeight = '0';
+  updateCameraResponsiveLayout();
+}
+
+video.addEventListener('resize', syncCameraAspectRatio);
 
 function stopPreviewFps() {
   if (previewFrameHandle !== null && typeof video.cancelVideoFrameCallback === 'function') {
@@ -196,7 +248,7 @@ function createConfirmationCard(track, annotatedImage, capturedAt) {
   image.alt = `Model annotated ${track.detection.class_name} detection`;
   image.src = `data:${annotatedImage.media_type};base64,${annotatedImage.data}`;
   const location = document.createElement('p');
-  location.className = 'confirmation-card-meta';
+  location.className = 'confirmation-card-meta confirmation-card-location';
   location.textContent = 'Your current location will be checked when you choose Add to Report.';
   const status = document.createElement('p');
   status.className = 'confirmation-card-status';
@@ -232,9 +284,9 @@ function updateConfirmationCard(pending) {
   const { detection, detail, location } = pending;
   detail.textContent = `${detection.class_name === 'pothole' ? 'Pothole' : 'Crack'} · ${(detection.confidence * 100).toFixed(1)}% confidence · ${detection.severity} image-area estimate`;
   if (freshGpsFix(currentGpsFix)) {
-    location.textContent = `Recent location fix available (about ±${Math.round(currentGpsFix.accuracy)} m). It will be checked again when you add the report.`;
+    location.textContent = `GPS: Location available (about ±${Math.round(currentGpsFix.accuracy)} m); refreshed when you add.`;
   } else {
-    location.textContent = 'Your current location will be requested when you choose Add to Report.';
+    location.textContent = 'GPS: Location will be requested when you choose Add to Report.';
   }
 }
 
@@ -362,10 +414,15 @@ function renderLiveSegmentation(detections, frameSize, capturedAt, run) {
   clearLiveSegmentationOverlay();
   const capturedTime = Date.parse(capturedAt);
   const age = Date.now() - capturedTime;
-  if (run !== runId || !Number.isFinite(capturedTime) || age < -5000 || age > MAX_OVERLAY_AGE_MS || !detections.length) return;
-  const rendered = drawSegmentationOverlay(segmentationOverlay, detections, frameSize.width, frameSize.height);
-  segmentationOverlay.hidden = rendered === 0;
-  if (rendered) {
+  if (run !== runId || !Number.isFinite(capturedTime) || age < -5000 || age > MAX_OVERLAY_AGE_MS
+      || !detections.length || !frameSize?.width || !frameSize?.height) return;
+
+  latestLiveOverlay = { detections, frameSize, capturedAt, run };
+  // Hidden canvases report a zero-sized client rect. Reveal it before measuring
+  // so the polygons are drawn into the same visible bounds as the camera video.
+  segmentationOverlay.hidden = false;
+  redrawLatestLiveOverlay();
+  if (!segmentationOverlay.hidden) {
     overlayStaleTimer = window.setTimeout(clearLiveSegmentationOverlay, MAX_OVERLAY_AGE_MS);
   }
 }
@@ -712,8 +769,7 @@ export async function startCamera() {
     placeholder.hidden = true;
     await video.play();
     if (requestRun !== runId) return;
-    cameraStage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-    cameraStage.style.minHeight = '0';
+    syncCameraAspectRatio();
     document.querySelector('#cameraOverlayTag').hidden = false;
     document.querySelector('#cameraStateText').textContent = 'Camera is on';
     document.querySelector('#cameraStateDot').classList.add('active');
@@ -756,7 +812,9 @@ export function stopCamera({ clearResults = true } = {}) {
   video.hidden = true;
   placeholder.hidden = false;
   cameraStage.style.aspectRatio = '';
+  cameraStage.style.width = '';
   cameraStage.style.minHeight = '';
+  cameraStage.style.marginInline = '';
   document.querySelector('#cameraOverlayTag').hidden = true;
   document.querySelector('#startCamera').disabled = false;
   document.querySelector('#stopCamera').disabled = true;
@@ -771,6 +829,7 @@ export function stopCamera({ clearResults = true } = {}) {
   gpsSessionStatus.textContent = 'Location will be requested when you add a report.';
   performanceStatus.textContent = 'AI timing appears after a camera frame is checked.';
   setPredictionStatus('Open the camera to check the road, or choose a photo below.', 'Camera is off');
+  updateCameraResponsiveLayout();
 }
 
 window.addEventListener('pagehide', stopCamera);
