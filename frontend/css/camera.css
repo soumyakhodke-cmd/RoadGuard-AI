@@ -36,8 +36,16 @@
 .confirmation-panel-heading h2 { margin: 2px 0 0; font-size: 15px; }
 .inference-mode { padding: 6px 9px; border: 1px solid #30536d; border-radius: 999px; color: #9ed8f2; background: #102b3b; font-size: 9px; white-space: nowrap; }
 .confirmation-intro { margin: 0; color: #9aabbd; font-size: 10px; line-height: 1.6; }
-.gps-session-status,.confirmation-status { margin: 0; padding: 9px 10px; border-radius: 8px; color: #b7c8da; background: #0b1725; font-size: 10px; line-height: 1.5; }
+.gps-status-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gps-session-status,.confirmation-status { min-width: 0; margin: 0; padding: 9px 10px; border-radius: 8px; color: #b7c8da; background: #0b1725; font-size: 10px; line-height: 1.5; }
+.gps-session-status { flex: 1 1 auto; overflow-wrap: anywhere; }
 .gps-session-status { color: #94a9bc; }
+.gps-session-status::before { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #8798ad; content: ""; vertical-align: 1px; }
+.gps-session-status[data-state="getting"]::before { background: #58c4ec; box-shadow: 0 0 0 3px #58c4ec24; }
+.gps-session-status[data-state="available"]::before { background: #39c896; box-shadow: 0 0 0 3px #39c89624; }
+.gps-session-status[data-state="inaccurate"]::before,.gps-session-status[data-state="stale"]::before { background: #f0c46d; box-shadow: 0 0 0 3px #f0c46d24; }
+.gps-session-status[data-state="denied"]::before,.gps-session-status[data-state="timeout"]::before,.gps-session-status[data-state="unavailable"]::before,.gps-session-status[data-state="insecure"]::before,.gps-session-status[data-state="unsupported"]::before { background: #ff777d; box-shadow: 0 0 0 3px #ff777d24; }
+.gps-retry-button { min-height: 44px; flex: 0 0 auto; white-space: nowrap; }
 .confirmation-metrics { display: flex; flex-wrap: wrap; gap: 9px 18px; color: #91a4b8; font-size: 9px; }
 .confirmation-metrics strong { color: #d9e6f3; font-size: 13px; }
 .confirmation-cards { display: grid; gap: 8px; }
@@ -103,6 +111,8 @@
   .confirmation-panel { padding: 14px 12px; }
   .confirmation-panel-heading { align-items: flex-start; flex-direction: column; }
   .confirmation-metrics { gap: 9px 13px; }
+  .gps-status-row { align-items: stretch; flex-direction: column; }
+  .gps-retry-button { width: 100%; }
   .camera-stage { min-height: 0; aspect-ratio: 4 / 3; }
   .floating-confirmation-cards { right: 7px; bottom: 7px; width: calc(100% - 14px); max-height: 60%; }
   .camera-toolbar { min-height: 56px; padding: 8px 11px; }

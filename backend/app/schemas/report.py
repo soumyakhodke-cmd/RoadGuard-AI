@@ -92,6 +92,17 @@ class ReportCreate(BaseModel):
             raise ValueError("latitude and longitude must be provided together")
         if self.latitude is None and any((self.location_accuracy_m is not None, self.location_timestamp is not None)):
             raise ValueError("location accuracy and timestamp require latitude and longitude")
+        is_confirmed_camera_detection = self.detection_timestamp is not None or self.segmentation_polygon is not None
+        if is_confirmed_camera_detection and not self.auto_generated:
+            if self.latitude is None or self.longitude is None:
+                raise ValueError("confirmed camera reports require latitude and longitude")
+            if self.location_accuracy_m is None or self.location_timestamp is None:
+                raise ValueError("confirmed camera reports require GPS accuracy and timestamp")
+            location_age = (datetime.now(timezone.utc) - self.location_timestamp).total_seconds()
+            if not -5 <= location_age <= settings.auto_report_gps_max_age_seconds:
+                raise ValueError("confirmed camera report location is stale or from the future")
+            if self.location_accuracy_m > settings.auto_report_gps_max_accuracy_m:
+                raise ValueError("confirmed camera report location accuracy is insufficient")
         if self.auto_generated:
             if self.latitude is None or self.confidence is None or self.segmentation_polygon is None:
                 raise ValueError("automatic reports require a location, confidence and segmentation polygon")

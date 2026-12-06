@@ -30,6 +30,19 @@ def sample_report(**overrides):
     return data
 
 
+def confirmed_camera_report(**overrides):
+    now = datetime.now(timezone.utc)
+    data = {
+        "location_accuracy_m": 14.0,
+        "location_timestamp": now.isoformat(),
+        "detection_timestamp": now.isoformat(),
+        "segmentation_polygon": [[2, 2], [20, 2], [20, 18], [2, 18]],
+        "auto_generated": False,
+    }
+    data.update(overrides)
+    return sample_report(**data)
+
+
 def test_create_and_retrieve_report(client) -> None:
     created = client.post("/api/v1/reports", json=sample_report())
 
@@ -52,6 +65,32 @@ def test_invalid_report_data_returns_422(client) -> None:
     response = client.post("/api/v1/reports", json=sample_report(latitude=91))
 
     assert response.status_code == 422
+
+
+def test_confirmed_camera_report_stores_fresh_gps_fields(client) -> None:
+    response = client.post("/api/v1/reports", json=confirmed_camera_report())
+
+    assert response.status_code == 201
+    report = response.json()
+    assert report["latitude"] == 19.076
+    assert report["longitude"] == 72.877
+    assert report["location_accuracy_m"] == 14.0
+    assert report["location_timestamp"]
+    assert report["segmentation_polygon"] == [[2.0, 2.0], [20.0, 2.0], [20.0, 18.0], [2.0, 18.0]]
+
+
+def test_confirmed_camera_report_rejects_missing_or_bad_gps(client) -> None:
+    missing = confirmed_camera_report(latitude=None, longitude=None)
+    unpaired = confirmed_camera_report(latitude=None)
+    inaccurate = confirmed_camera_report(location_accuracy_m=80.0)
+    stale = confirmed_camera_report(
+        location_timestamp=(datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(),
+    )
+
+    assert client.post("/api/v1/reports", json=missing).status_code == 422
+    assert client.post("/api/v1/reports", json=unpaired).status_code == 422
+    assert client.post("/api/v1/reports", json=inaccurate).status_code == 422
+    assert client.post("/api/v1/reports", json=stale).status_code == 422
 
 
 def test_report_filters_and_recent_endpoint(client) -> None:

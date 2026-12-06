@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { getCurrentLocation } from './gps.js';
+import { displayLocation, getCurrentLocation, LocationSession } from './gps.js';
 import { StableDetectionTracker } from './detection-tracker.js';
 import { clearSegmentationOverlay, drawSegmentationOverlay } from './segmentation-overlay.js';
 
@@ -15,6 +15,7 @@ let reportDraft = null;
 let draftLocation = null;
 let locationChoiceMade = false;
 let currentGpsFix = null;
+let gpsStatusMessage = 'Location not requested yet. Open the camera or choose Retry location.';
 let sessionStableCount = 0;
 let sessionSavedCount = 0;
 let sessionDuplicateCount = 0;
@@ -31,6 +32,7 @@ let previewWindowStart = 0;
 const CONFIRMATION_MIN_CONFIDENCE = 0.65;
 const GPS_MAX_AGE_MS = 30_000;
 const GPS_MAX_ACCURACY_M = 50;
+const GPS_TIMEOUT_MS = Math.max(5000, Number(window.ROADGUARD_GPS_TIMEOUT_MS) || 20_000);
 const TARGET_FRAME_INTERVAL_MS = Math.max(200, Number(window.ROADGUARD_CAPTURE_INTERVAL_MS) || 200);
 const STABILITY_FRAMES = Math.max(2, Number(window.ROADGUARD_STABILITY_FRAMES) || 3);
 const configuredMinimumIoU = Number(window.ROADGUARD_DETECTION_MIN_IOU);
@@ -67,6 +69,7 @@ const uploadInput = document.querySelector('#roadImageUpload');
 const uploadButton = document.querySelector('#analyzeRoadImage');
 const uploadStatus = document.querySelector('#uploadStatus');
 const gpsSessionStatus = document.querySelector('#gpsSessionStatus');
+const retryGpsButton = document.querySelector('#retryGpsButton');
 const confirmationStatus = document.querySelector('#confirmationStatus');
 const inferenceModeStatus = document.querySelector('#inferenceModeStatus');
 const confirmationCards = document.querySelector('#confirmationCards');
@@ -77,6 +80,14 @@ const sessionDismissedCountElement = document.querySelector('#sessionDismissedCo
 const previewFpsStatus = document.querySelector('#previewFpsStatus');
 const pendingConfirmations = new Map();
 let selectedPreviewUrl = null;
+const locationSession = new LocationSession({
+  timeoutMs: GPS_TIMEOUT_MS,
+  maxAgeMs: GPS_MAX_AGE_MS,
+  maxAccuracyM: GPS_MAX_ACCURACY_M,
+  onStatus: handleGpsSessionStatus,
+});
+
+retryGpsButton.addEventListener('click', () => { void retryGpsLocation(); });
 
 uploadInput.addEventListener('change', () => {
   if (selectedPreviewUrl) URL.revokeObjectURL(selectedPreviewUrl);
@@ -128,6 +139,48 @@ function freshGpsFix(fix) {
   const locationTime = Date.parse(fix.timestamp);
   const ageMs = Date.now() - locationTime;
   return Number.isFinite(locationTime) && ageMs >= -5000 && ageMs <= GPS_MAX_AGE_MS ? fix : null;
+}
+
+function gpsMessageForState(state, fix, error) {
+  if (state === 'available' && fix) return `Location available (±${Math.round(fix.accuracy)} m).`;
+  if (state === 'inaccurate' && fix) return `Location accuracy insufficient (±${Math.round(fix.accuracy)} m). Move to a place with a clearer sky view or tap Retry location.`;
+  if (state === 'getting') return 'Getting your location…';
+  if (state === 'idle') return 'Location not requested. Open the camera or choose Retry location.';
+  if (state === 'denied') return error?.message || 'Location permission was denied. Allow Location for RoadGuard in your browser site settings, then tap Retry location.';
+  if (state === 'timeout') return error?.message || 'The location request timed out. Check device location services and tap Retry location.';
+  if (state === 'unavailable') return error?.message || 'Location is unavailable. Check device GPS and tap Retry location.';
+  if (state === 'insecure') return error?.message || 'Location needs a secure HTTPS connection (or localhost).';
+  if (state === 'unsupported') return error?.message || 'This browser does not support location.';
+  if (state === 'stale') return error?.message || 'The last location is too old. Getting a current location…';
+  if (state === 'cancelled') return error?.message || 'Location request stopped because the camera session ended.';
+  return error?.message || 'Location is unavailable. Tap Retry location to try again.';
+}
+
+function handleGpsSessionStatus({ state, fix = null, error = null }) {
+  if (fix) {
+    currentGpsFix = fix;
+    displayLocation(fix);
+  } else if (state === 'denied' || state === 'idle') {
+    currentGpsFix = null;
+  }
+  gpsStatusMessage = gpsMessageForState(state, fix, error);
+  gpsSessionStatus.textContent = gpsStatusMessage;
+  gpsSessionStatus.dataset.state = state;
+  for (const pending of pendingConfirmations.values()) {
+    pending.location.textContent = `GPS: ${gpsStatusMessage}`;
+  }
+}
+
+async function retryGpsLocation() {
+  if (retryGpsButton.disabled) return;
+  retryGpsButton.disabled = true;
+  try {
+    await locationSession.retry();
+  } catch {
+    // The status line and confirmation card show the specific retry error.
+  } finally {
+    retryGpsButton.disabled = false;
+  }
 }
 
 function clearLiveSegmentationOverlay() {
@@ -283,11 +336,7 @@ function createConfirmationCard(track, annotatedImage, capturedAt) {
 function updateConfirmationCard(pending) {
   const { detection, detail, location } = pending;
   detail.textContent = `${detection.class_name === 'pothole' ? 'Pothole' : 'Crack'} · ${(detection.confidence * 100).toFixed(1)}% confidence · ${detection.severity} image-area estimate`;
-  if (freshGpsFix(currentGpsFix)) {
-    location.textContent = `GPS: Location available (about ±${Math.round(currentGpsFix.accuracy)} m); refreshed when you add.`;
-  } else {
-    location.textContent = 'GPS: Location will be requested when you choose Add to Report.';
-  }
+  location.textContent = `GPS: ${gpsStatusMessage}`;
 }
 
 async function submitConfirmedReport(trackId) {
@@ -295,13 +344,13 @@ async function submitConfirmedReport(trackId) {
   if (!pending || pending.addButton.disabled) return;
   pending.addButton.disabled = true;
   pending.dismissButton.disabled = true;
-  pending.addButton.textContent = 'Checking location…';
-  pending.status.textContent = 'Requesting your current location…';
+  pending.addButton.textContent = 'Getting your location…';
+  pending.status.textContent = 'Getting your location…';
   confirmationStatus.textContent = 'Waiting for a fresh, accurate location before adding the report.';
-  gpsSessionStatus.textContent = 'Requesting location for this report…';
+  gpsSessionStatus.textContent = 'Getting your location…';
   let location = null;
   try {
-    location = await getCurrentLocation();
+    location = await locationSession.requireFreshFix();
     currentGpsFix = location;
     const fix = freshGpsFix(location);
     if (!fix) {
@@ -313,6 +362,7 @@ async function submitConfirmedReport(trackId) {
       pending.status.textContent = 'No report was created because location could not be verified.';
       return;
     }
+    if (!pendingConfirmations.has(trackId)) return;
 
     pending.addButton.textContent = 'Adding report…';
     pending.status.textContent = 'Adding the confirmed report to RoadGuard…';
@@ -339,7 +389,7 @@ async function submitConfirmedReport(trackId) {
     updateSessionMetrics();
     reportStatus.textContent = 'Your confirmed report was added to RoadGuard.';
     confirmationStatus.textContent = 'Report added successfully.';
-    gpsSessionStatus.textContent = `Location ready (about ±${Math.round(fix.accuracy)} m).`;
+    gpsSessionStatus.textContent = `Location available (±${Math.round(fix.accuracy)} m).`;
     window.dispatchEvent(new CustomEvent('roadguard:report-saved', { detail: report }));
   } catch (error) {
     if (error.status === 409) {
@@ -732,7 +782,7 @@ export async function startCamera() {
   lastFrameCompletedAt = null; errorRetryDelay = 500; lastInferenceError = false;
   sessionStableCount = 0; sessionSavedCount = 0; sessionDuplicateCount = 0; sessionDismissedCount = 0; updateSessionMetrics();
   confirmationStatus.textContent = 'Waiting for stable camera detections. Reports require your confirmation.';
-  gpsSessionStatus.textContent = 'Your location will be requested when you add a report.';
+  locationSession.start();
   inferenceModeStatus.textContent = 'Render server checking';
   const requestRun = runId;
   const selected = select.selectedOptions[0];
@@ -797,6 +847,7 @@ export async function startCamera() {
 
 export function stopCamera({ clearResults = true } = {}) {
   clearPendingConfirmations();
+  locationSession.stop();
   detectionTracker.reset({ preserveCooldowns: true });
   runId += 1;
   if (captureTimer !== null) window.clearTimeout(captureTimer);
@@ -826,7 +877,6 @@ export function stopCamera({ clearResults = true } = {}) {
   lastFrameCompletedAt = null;
   currentGpsFix = null;
   inferenceModeStatus.textContent = 'Server checking paused';
-  gpsSessionStatus.textContent = 'Location will be requested when you add a report.';
   performanceStatus.textContent = 'AI timing appears after a camera frame is checked.';
   setPredictionStatus('Open the camera to check the road, or choose a photo below.', 'Camera is off');
   updateCameraResponsiveLayout();

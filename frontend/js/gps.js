@@ -1,75 +1,42 @@
+import { getCurrentLocation as acquireCurrentLocation, watchCurrentLocation as watchBrowserLocation } from './location-service.js';
+
 const latitude = document.querySelector('#gpsLatitude');
 const longitude = document.querySelector('#gpsLongitude');
 const accuracy = document.querySelector('#gpsAccuracy');
 const message = document.querySelector('#gpsMessage');
 
-function locationError(error) {
-  const messages = {
-    1: 'Location permission was denied. Allow location access in your browser settings.',
-    2: 'The device could not determine a location. Check GPS or network availability and retry.',
-    3: 'The location request timed out. Please try again.',
-  };
-  return new Error(messages[error?.code] || 'Location is currently unavailable.');
-}
+export { LocationAcquisitionError, LocationSession, locationQuality } from './location-service.js';
 
-function displayPosition(position) {
-  if (latitude) latitude.textContent = position.coords.latitude.toFixed(6);
-  if (longitude) longitude.textContent = position.coords.longitude.toFixed(6);
-  if (accuracy) accuracy.textContent = Number.isFinite(position.coords.accuracy)
-    ? `±${Math.round(position.coords.accuracy)} m`
-    : 'Unavailable';
+export function displayLocation(fix) {
+  if (latitude) latitude.textContent = fix.latitude.toFixed(6);
+  if (longitude) longitude.textContent = fix.longitude.toFixed(6);
+  if (accuracy) accuracy.textContent = `±${Math.round(fix.accuracy)} m`;
   if (message) message.textContent = 'Current device location received.';
-  return {
-    latitude: position.coords.latitude,
-    longitude: position.coords.longitude,
-    accuracy: position.coords.accuracy,
-    timestamp: new Date(position.timestamp || Date.now()).toISOString(),
-  };
+  return fix;
 }
 
-export function watchCurrentLocation(onLocation, onError) {
-  if (!navigator.geolocation) {
-    onError(new Error('Location is unavailable in this browser.'));
-    return () => {};
-  }
-  let watchId;
-  try {
-    watchId = navigator.geolocation.watchPosition(
-      (position) => onLocation(displayPosition(position)),
-      (cause) => onError(locationError(cause)),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
-    );
-  } catch (cause) {
-    onError(new Error('Location permission could not be requested.'));
-  }
-  return () => { if (watchId !== undefined) navigator.geolocation.clearWatch(watchId); };
+export function watchCurrentLocation(onLocation, onError, options = {}) {
+  return watchBrowserLocation(
+    (fix) => onLocation(displayLocation(fix)),
+    onError,
+    options,
+  );
 }
 
-export function getCurrentLocation() {
-  if (!navigator.geolocation) {
-    const error = new Error('Geolocation is not supported by this browser.');
-    if (message) message.textContent = error.message;
-    return Promise.reject(error);
-  }
-
-  if (message) message.textContent = 'Requesting location permission…';
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve(displayPosition(position)),
-      (cause) => {
-        const error = locationError(cause);
-        if (message) message.textContent = error.message;
-        reject(error);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
-  });
+export function getCurrentLocation(options = {}) {
+  if (message) message.textContent = 'Getting your location…';
+  return acquireCurrentLocation(options)
+    .then(displayLocation)
+    .catch((error) => {
+      if (message) message.textContent = error.message;
+      throw error;
+    });
 }
 
 export async function requestLocation() {
   try {
     await getCurrentLocation();
   } catch {
-    // The GPS panel already shows the specific permission/device error.
+    // The GPS status shows the specific browser or device error.
   }
 }
