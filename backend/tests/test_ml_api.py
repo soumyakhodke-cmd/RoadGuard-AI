@@ -61,9 +61,10 @@ class StubMasks:
 
 
 class StubResult:
-    def __init__(self, boxes=None, masks=None):
+    def __init__(self, boxes=None, masks=None, plot_counter=None):
         self.boxes = boxes if boxes is not None else [StubBox()]
         self.masks = masks if masks is not None else StubMasks()
+        self.plot_counter = plot_counter if plot_counter is not None else [0]
 
     def __getitem__(self, indices):
         return StubResult(
@@ -72,9 +73,11 @@ class StubResult:
                 [self.masks.xy[index] for index in indices],
                 self.masks.data[indices],
             ),
+            self.plot_counter,
         )
 
     def plot(self):
+        self.plot_counter[0] += 1
         return np.full((24, 32, 3), (5, 6, 7), dtype=np.uint8)
 
 
@@ -115,10 +118,32 @@ def test_valid_image_inference_response_contains_real_pipeline_fields(client):
     }
     assert body["annotated_image"]["media_type"] == "image/png"
     assert body["annotated_image"]["data"]
+    assert predictor.result.plot_counter[0] == 1
     assert predictor.options["conf"] == 0.4
     assert predictor.options["iou"] == 0.7
     assert predictor.options["agnostic_nms"] is False
     assert predictor.options["retina_masks"] is True
+
+
+def test_live_polygon_mode_skips_annotated_png_but_keeps_detection_and_timings(client):
+    predictor = StubPredictor()
+    client.app.state.model_service.model = predictor
+    response = client.post(
+        "/api/v1/ml/predict?include_annotated_image=false",
+        files={"image": ("road.png", png_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["detection_count"] == 1
+    assert body["detections"][0]["class_name"] == "pothole"
+    assert len(body["detections"][0]["segmentation_polygon"]) == 3
+    assert body["annotated_image"] == {"media_type": "image/png", "data": ""}
+    assert predictor.result.plot_counter[0] == 0
+    timing = response.headers["server-timing"]
+    assert "inference;dur=" in timing
+    assert "postprocess;dur=" in timing
+    assert "annotation;dur=0.00" in timing
 
 
 def test_class_aware_thresholds_and_class_mapping(client):

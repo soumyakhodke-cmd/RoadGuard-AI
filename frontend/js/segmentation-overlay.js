@@ -35,6 +35,12 @@ export function drawSegmentationOverlay(canvas, detections, sourceWidth, sourceH
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, bounds.width, bounds.height);
 
+  const rendered = drawSegmentationPolygons(context, detections, sourceWidth, sourceHeight, bounds.width, bounds.height);
+  return rendered;
+}
+
+/** Draw model-returned polygons into an already sized canvas context. */
+export function drawSegmentationPolygons(context, detections, sourceWidth, sourceHeight, displayWidth, displayHeight) {
   let rendered = 0;
   for (const detection of detections) {
     const style = CLASS_STYLES[detection.class_name];
@@ -42,8 +48,8 @@ export function drawSegmentationOverlay(canvas, detections, sourceWidth, sourceH
       detection.segmentation_polygon,
       sourceWidth,
       sourceHeight,
-      bounds.width,
-      bounds.height,
+      displayWidth,
+      displayHeight,
     );
     if (!style || polygon.length < 3) continue;
     context.beginPath();
@@ -59,7 +65,7 @@ export function drawSegmentationOverlay(canvas, detections, sourceWidth, sourceH
     const label = `${detection.class_name} ${(detection.confidence * 100).toFixed(0)}%`;
     context.font = '600 12px system-ui, sans-serif';
     const labelWidth = context.measureText(label).width + 12;
-    const labelX = Math.min(Math.max(0, polygon[0][0]), Math.max(0, bounds.width - labelWidth));
+    const labelX = Math.min(Math.max(0, polygon[0][0]), Math.max(0, displayWidth - labelWidth));
     const labelY = Math.max(19, polygon[0][1]);
     context.fillStyle = style.stroke;
     context.fillRect(labelX, labelY - 18, labelWidth, 20);

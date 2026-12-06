@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { displayLocation, getCurrentLocation, LocationSession } from './gps.js';
 import { StableDetectionTracker } from './detection-tracker.js';
-import { clearSegmentationOverlay, drawSegmentationOverlay } from './segmentation-overlay.js';
+import { clearSegmentationOverlay, drawSegmentationOverlay, drawSegmentationPolygons } from './segmentation-overlay.js';
 
 let activeStream = null;
 let captureTimer = null;
@@ -29,11 +29,16 @@ let overlayStaleTimer = null;
 let previewFrameHandle = null;
 let previewFrameCount = 0;
 let previewWindowStart = 0;
+let annotationJobInFlight = false;
+const annotationJobs = new Set();
 const CONFIRMATION_MIN_CONFIDENCE = 0.65;
 const GPS_MAX_AGE_MS = 30_000;
 const GPS_MAX_ACCURACY_M = 50;
 const GPS_TIMEOUT_MS = Math.max(5000, Number(window.ROADGUARD_GPS_TIMEOUT_MS) || 20_000);
-const TARGET_FRAME_INTERVAL_MS = Math.max(200, Number(window.ROADGUARD_CAPTURE_INTERVAL_MS) || 200);
+const TARGET_FRAME_INTERVAL_MS = Math.min(5000, Math.max(100, Number(window.ROADGUARD_CAPTURE_INTERVAL_MS) || 200));
+const INFERENCE_MAX_EDGE = Math.min(1280, Math.max(320, Number(window.ROADGUARD_INFERENCE_MAX_EDGE) || 640));
+const JPEG_QUALITY = Math.min(0.95, Math.max(0.65, Number(window.ROADGUARD_JPEG_QUALITY) || 0.78));
+const SLOW_FIRST_RESPONSE_MS = Math.min(60_000, Math.max(3000, Number(window.ROADGUARD_SLOW_FIRST_RESPONSE_MS) || 8000));
 const STABILITY_FRAMES = Math.max(2, Number(window.ROADGUARD_STABILITY_FRAMES) || 3);
 const configuredMinimumIoU = Number(window.ROADGUARD_DETECTION_MIN_IOU);
 const DETECTION_MIN_IOU = Number.isFinite(configuredMinimumIoU)
@@ -50,6 +55,8 @@ const detectionTracker = new StableDetectionTracker({
 });
 const inferenceCanvas = document.createElement('canvas');
 const inferenceCanvasContext = inferenceCanvas.getContext('2d');
+const reportAnnotationCanvas = document.createElement('canvas');
+const reportAnnotationContext = reportAnnotationCanvas.getContext('2d');
 
 const video = document.querySelector('#cameraVideo');
 const cameraStage = document.querySelector('#cameraStage');
@@ -289,7 +296,7 @@ function dismissConfirmation(trackId) {
   confirmationStatus.textContent = 'Detection dismissed. No report was created.';
 }
 
-function createConfirmationCard(track, annotatedImage, capturedAt) {
+function createConfirmationCard(track, annotatedImage, capturedAt, detectionSnapshot = track.detection) {
   const card = document.createElement('article');
   card.className = 'confirmation-card';
   const heading = document.createElement('h3');
@@ -320,9 +327,9 @@ function createConfirmationCard(track, annotatedImage, capturedAt) {
   card.append(heading, detail, image, location, status, actions);
 
   const detection = {
-    ...track.detection,
-    bounding_box: { ...track.detection.bounding_box },
-    segmentation_polygon: track.detection.segmentation_polygon.map((point) => [...point]),
+    ...detectionSnapshot,
+    bounding_box: { ...detectionSnapshot.bounding_box },
+    segmentation_polygon: detectionSnapshot.segmentation_polygon.map((point) => [...point]),
   };
   const pending = { track, detection, card, detail, image, location, status, addButton, dismissButton, annotatedImage, capturedAt };
   addButton.addEventListener('click', () => { void submitConfirmedReport(track.id); });
@@ -419,8 +426,50 @@ async function submitConfirmedReport(trackId) {
   }
 }
 
-function handleStableDetections(detections, annotatedImage, capturedAt) {
+async function createLiveAnnotatedImage(frameBlob, detections, frameSize, run) {
+  if (!reportAnnotationContext || !frameSize?.width || !frameSize?.height) {
+    throw new Error('Could not prepare the confirmed camera image.');
+  }
+  let bitmap;
+  let objectUrl;
+  try {
+    if ('createImageBitmap' in window) bitmap = await createImageBitmap(frameBlob);
+    else {
+      objectUrl = URL.createObjectURL(frameBlob);
+      bitmap = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Could not prepare the confirmed camera image.'));
+        image.src = objectUrl;
+      });
+    }
+    if (run !== runId || !activeStream) throw new Error('Camera session ended before the frame was prepared.');
+    reportAnnotationCanvas.width = frameSize.width;
+    reportAnnotationCanvas.height = frameSize.height;
+    reportAnnotationContext.drawImage(bitmap, 0, 0, frameSize.width, frameSize.height);
+    drawSegmentationPolygons(
+      reportAnnotationContext, detections, frameSize.width, frameSize.height, frameSize.width, frameSize.height,
+    );
+    const png = await new Promise((resolve, reject) => reportAnnotationCanvas.toBlob(
+      (blob) => blob ? resolve(blob) : reject(new Error('Could not encode the confirmed camera image.')),
+      'image/png',
+    ));
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Could not read the confirmed camera image.'));
+      reader.readAsDataURL(png);
+    });
+    return { media_type: 'image/png', data: String(dataUrl).split(',', 2)[1] };
+  } finally {
+    bitmap?.close?.();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function handleStableDetections(detections, frameBlob, frameSize, capturedAt, run) {
   const stableTracks = detectionTracker.observe(detections);
+  const readyTracks = [];
   for (const track of stableTracks) {
     if (!track.countedStable) {
       track.countedStable = true;
@@ -428,10 +477,7 @@ function handleStableDetections(detections, annotatedImage, capturedAt) {
       updateSessionMetrics();
     }
     if (pendingConfirmations.has(track.id)) continue;
-    if (!annotatedImage?.data || annotatedImage.media_type !== 'image/png') {
-      confirmationStatus.textContent = 'A detection was found, but its annotated image is unavailable. No report was created.';
-      continue;
-    }
+    if (annotationJobInFlight || annotationJobs.has(`${run}:${track.id}`)) continue;
     const alreadyAwaitingSameIssue = [...pendingConfirmations.values()].some((pending) =>
       pending.detection.class_name === track.detection.class_name
       && boxOverlapRatio(pending.detection.bounding_box, track.detection.bounding_box) >= 0.25);
@@ -439,10 +485,34 @@ function handleStableDetections(detections, annotatedImage, capturedAt) {
       detectionTracker.markHandled(track);
       continue;
     }
-    createConfirmationCard(track, annotatedImage, capturedAt);
+    readyTracks.push({ track, detection: {
+      ...track.detection,
+      bounding_box: { ...track.detection.bounding_box },
+      segmentation_polygon: track.detection.segmentation_polygon.map((point) => [...point]),
+    } });
+  }
+  if (readyTracks.length) {
+    annotationJobInFlight = true;
+    const jobKeys = readyTracks.map(({ track }) => `${run}:${track.id}`);
+    for (const jobKey of jobKeys) annotationJobs.add(jobKey);
+    void createLiveAnnotatedImage(frameBlob, detections, frameSize, run).then((annotatedImage) => {
+      if (run !== runId || !activeStream) return;
+      for (const { track, detection } of readyTracks) {
+        if (!track.handled && !pendingConfirmations.has(track.id)) {
+          createConfirmationCard(track, annotatedImage, capturedAt, detection);
+        }
+      }
+    }).catch(() => {
+      if (run === runId) confirmationStatus.textContent = 'The detection is available, but its exact annotated frame could not be prepared. No report was created.';
+    }).finally(() => {
+      annotationJobInFlight = false;
+      for (const jobKey of jobKeys) annotationJobs.delete(jobKey);
+    });
   }
   if (pendingConfirmations.size) {
     confirmationStatus.textContent = `${pendingConfirmations.size} stable detection${pendingConfirmations.size === 1 ? '' : 's'} waiting for your decision.`;
+  } else if (annotationJobInFlight && stableTracks.length) {
+    confirmationStatus.textContent = 'Preparing the exact camera frame for your confirmation…';
   } else if (!stableTracks.length) {
     confirmationStatus.textContent = 'Scanning the road. A report is only created after you confirm a stable detection.';
   }
@@ -477,25 +547,45 @@ function renderLiveSegmentation(detections, frameSize, capturedAt, run) {
   }
 }
 
-function showDetections(result, timing = {}, capturedAt = new Date().toISOString(), liveFrame = false, run = runId, frameSize = null) {
+function showDetections(result, timing = {}, capturedAt = new Date().toISOString(), liveFrame = false, run = runId, frameSize = null, frameBlob = null) {
   updateReportStep(2);
   detectionCount.textContent = String(result.detection_count);
   latestDetections = result.detections;
-  latestAnnotatedImage = result.annotated_image;
+  latestAnnotatedImage = result.annotated_image?.data ? result.annotated_image : null;
   if (result.annotated_image?.data && result.annotated_image?.media_type) {
     annotatedFrame.src = `data:${result.annotated_image.media_type};base64,${result.annotated_image.data}`;
     annotatedFrame.hidden = false;
+  } else if (liveFrame) {
+    annotatedFrame.hidden = true;
+    annotatedFrame.removeAttribute('src');
   }
 
+  const overlayStarted = performance.now();
   if (liveFrame) {
     renderLiveSegmentation(result.detections, frameSize, capturedAt, run);
-    handleStableDetections(result.detections, result.annotated_image, capturedAt);
+    if (frameBlob) handleStableDetections(result.detections, frameBlob, frameSize, capturedAt, run);
   } else {
     clearLiveSegmentationOverlay();
   }
+  const overlayMs = performance.now() - overlayStarted;
   if (Number.isFinite(timing.responseMs)) {
-    const fps = Number.isFinite(timing.inferenceFps) ? ` · ${timing.inferenceFps.toFixed(2)} inference FPS` : '';
-    performanceStatus.textContent = `${timing.responseMs.toFixed(0)} ms AI request${fps}`;
+    const details = [];
+    if (Number.isFinite(timing.frameDrawMs)) details.push(`capture/resize ${timing.frameDrawMs.toFixed(1)} ms`);
+    if (Number.isFinite(timing.jpegEncodeMs)) details.push(`JPEG encode ${timing.jpegEncodeMs.toFixed(1)} ms`);
+    if (Number.isFinite(timing.formMs)) details.push(`request prep ${timing.formMs.toFixed(1)} ms`);
+    if (Number.isFinite(timing.frameBytes)) details.push(`upload image ${(timing.frameBytes / 1024).toFixed(0)} KB`);
+    const apiTiming = result._timing;
+    if (Number.isFinite(apiTiming?.networkWaitMs)) details.push(`request→response ${apiTiming.networkWaitMs.toFixed(0)} ms`);
+    else details.push(`fetch-to-headers ${apiTiming?.fetchMs?.toFixed?.(0) ?? '—'} ms`);
+    const server = apiTiming?.serverTiming || {};
+    if (Number.isFinite(server.inference)) details.push(`model ${server.inference.toFixed(0)} ms`);
+    if (Number.isFinite(server.postprocess)) details.push(`postprocess ${server.postprocess.toFixed(0)} ms`);
+    if (Number.isFinite(server.annotation) && server.annotation > 0) details.push(`annotate ${server.annotation.toFixed(0)} ms`);
+    if (Number.isFinite(apiTiming?.responseTransferMs)) details.push(`response transfer ${apiTiming.responseTransferMs.toFixed(0)} ms`);
+    if (Number.isFinite(apiTiming?.bodyReadMs)) details.push(`JSON parse ${apiTiming.bodyReadMs.toFixed(0)} ms`);
+    details.push(`mask render ${overlayMs.toFixed(1)} ms`);
+    const fps = Number.isFinite(timing.inferenceFps) ? ` · AI ${timing.inferenceFps.toFixed(2)} FPS` : '';
+    performanceStatus.textContent = `${timing.responseMs.toFixed(0)} ms total${fps} · ${details.join(' · ')}`;
   }
   if (result.detection_count === 0) {
     if (lastRenderedDetectionSignature !== 'empty') {
@@ -540,7 +630,10 @@ function showDetections(result, timing = {}, capturedAt = new Date().toISOString
     });
     lastRenderedDetectionSignature = signature;
   }
-  setPredictionStatus('Latest annotated result is shown.', `${result.detection_count} damage detection${result.detection_count === 1 ? '' : 's'}`);
+  setPredictionStatus(
+    liveFrame ? 'Actual live segmentation masks are shown over the camera preview.' : 'Latest annotated result is shown.',
+    `${result.detection_count} damage detection${result.detection_count === 1 ? '' : 's'}`,
+  );
 }
 
 function openReportReview(detection, annotatedImage) {
@@ -607,7 +700,7 @@ document.querySelector('#reportReviewDialog').addEventListener('close', () => { 
 
 async function captureBlob() {
   if (!video.videoWidth || !video.videoHeight) return null;
-  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+  const scale = Math.min(1, INFERENCE_MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
   const width = Math.round(video.videoWidth * scale);
   const height = Math.round(video.videoHeight * scale);
   if (inferenceCanvas.width !== width || inferenceCanvas.height !== height) {
@@ -615,12 +708,15 @@ async function captureBlob() {
     inferenceCanvas.height = height;
   }
   if (!inferenceCanvasContext) throw new Error('Could not prepare the camera frame.');
+  const drawStarted = performance.now();
   inferenceCanvasContext.drawImage(video, 0, 0, width, height);
+  const drawMs = performance.now() - drawStarted;
+  const encodeStarted = performance.now();
   return new Promise((resolve, reject) => {
     inferenceCanvas.toBlob(
-      (blob) => blob ? resolve({ blob, width, height }) : reject(new Error('Could not capture a camera frame.')),
+      (blob) => blob ? resolve({ blob, width, height, drawMs, jpegEncodeMs: performance.now() - encodeStarted }) : reject(new Error('Could not capture a camera frame.')),
       'image/jpeg',
-      0.78,
+      JPEG_QUALITY,
     );
   });
 }
@@ -644,23 +740,37 @@ async function predictCurrentFrame(run) {
     if (!frame) throw new Error('Camera is still starting.');
     capturedAt = new Date().toISOString();
 
+    const formStarted = performance.now();
     const formData = new FormData();
     formData.append('image', frame.blob, 'camera-frame.jpg');
     controller = new AbortController();
     activeController = controller;
-    const result = await api.predictImage(formData, { signal: controller.signal });
+    const formMs = performance.now() - formStarted;
+    const result = await api.predictImage(formData, { signal: controller.signal, includeAnnotatedImage: false });
     const completedAt = performance.now();
     if (run === runId) {
-      const effectiveFps = lastFrameCompletedAt === null ? undefined : 1000 / (completedAt - lastFrameCompletedAt);
+      const firstResponse = lastFrameCompletedAt === null;
+      const effectiveFps = firstResponse ? undefined : 1000 / (completedAt - lastFrameCompletedAt);
       lastFrameCompletedAt = completedAt;
       lastInferenceError = false;
+      inferenceModeStatus.textContent = firstResponse && completedAt - startedAt >= SLOW_FIRST_RESPONSE_MS
+        ? `First response took ${(completedAt - startedAt).toFixed(0)} ms · server may have been starting or under load`
+        : 'Render server connected';
       showDetections(
         result,
-        { responseMs: completedAt - startedAt, inferenceFps: effectiveFps },
+        {
+          responseMs: completedAt - startedAt,
+          inferenceFps: effectiveFps,
+          frameDrawMs: frame.drawMs,
+          jpegEncodeMs: frame.jpegEncodeMs,
+          formMs,
+          frameBytes: frame.blob.size,
+        },
         capturedAt,
         true,
         run,
         { width: frame.width, height: frame.height },
+        frame.blob,
       );
     }
   } catch (error) {
@@ -847,6 +957,7 @@ export async function startCamera() {
 
 export function stopCamera({ clearResults = true } = {}) {
   clearPendingConfirmations();
+  annotationJobs.clear();
   locationSession.stop();
   detectionTracker.reset({ preserveCooldowns: true });
   runId += 1;

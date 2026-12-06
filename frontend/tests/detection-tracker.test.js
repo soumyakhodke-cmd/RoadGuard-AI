@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { StableDetectionTracker } from '../js/detection-tracker.js';
-import { drawSegmentationOverlay, scaleSegmentationPolygon } from '../js/segmentation-overlay.js';
+import { drawSegmentationOverlay, drawSegmentationPolygons, scaleSegmentationPolygon } from '../js/segmentation-overlay.js';
 
 // This test data exercises the tracker only; it is not a model prediction.
 function sampleDetection(overrides = {}) {
@@ -106,4 +106,16 @@ test('overlay reveals a hidden canvas before measuring its display bounds', () =
     if (oldWindow === undefined) delete globalThis.window;
     else globalThis.window = oldWindow;
   }
+});
+
+test('report snapshot renderer draws the returned polygon into captured frame dimensions', () => {
+  const calls = { fill: 0, stroke: 0, vertices: 0 };
+  const context = {
+    beginPath() {}, moveTo() { calls.vertices += 1; }, lineTo() { calls.vertices += 1; }, closePath() {},
+    fill() { calls.fill += 1; }, stroke() { calls.stroke += 1; }, fillRect() {}, fillText() {},
+    measureText() { return { width: 30 }; },
+  };
+  const count = drawSegmentationPolygons(context, [sampleDetection()], 640, 480, 640, 480);
+  assert.equal(count, 1);
+  assert.deepEqual(calls, { fill: 1, stroke: 1, vertices: 4 });
 });

@@ -28,7 +28,7 @@ class Detection(BaseModel):
 
 class AnnotatedImage(BaseModel):
     media_type: Literal["image/png"] = "image/png"
-    data: str = Field(description="Base64-encoded PNG bytes, without a data-URL prefix.")
+    data: str = Field(description="Base64-encoded PNG bytes, without a data-URL prefix; empty when omitted for live polygon inference.")
 
 
 class InferenceResponse(BaseModel):

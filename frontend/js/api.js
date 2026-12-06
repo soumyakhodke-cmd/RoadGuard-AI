@@ -5,8 +5,11 @@ export const API_BASE = (configuredBase || (isLocalFrontendServer ? localBackend
 export const WS_BASE = API_BASE.replace(/^http/, 'ws');
 
 async function request(path, options = {}) {
-  const { includeMetadata = false, ...fetchOptions } = options;
-  const response = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers: { Accept: 'application/json', ...(fetchOptions.headers || {}) } });
+  const { includeMetadata = false, includeTimings = false, ...fetchOptions } = options;
+  const requestUrl = `${API_BASE}${path}`;
+  const requestStarted = performance.now();
+  const response = await fetch(requestUrl, { ...fetchOptions, headers: { Accept: 'application/json', ...(fetchOptions.headers || {}) } });
+  const responseReceived = performance.now();
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
     let payload;
@@ -16,14 +19,36 @@ async function request(path, options = {}) {
     error.payload = payload;
     throw error;
   }
+  const bodyStarted = performance.now();
   const body = await response.json();
+  const bodyReadMs = performance.now() - bodyStarted;
+  if (includeTimings) {
+    const entries = performance.getEntriesByName(requestUrl, 'resource');
+    const entry = entries[entries.length - 1];
+    const serverTiming = Object.fromEntries(response.headers.get('Server-Timing')?.split(',').map((part) => {
+      const [name, ...values] = part.trim().split(';');
+      const duration = values.find((value) => value.trim().startsWith('dur='));
+      return [name, duration ? Number(duration.trim().slice(4)) : null];
+    }) || []);
+    body._timing = {
+      fetchMs: responseReceived - requestStarted,
+      bodyReadMs,
+      serverTiming,
+      networkWaitMs: entry && entry.responseStart > 0 ? entry.responseStart - entry.requestStart : null,
+      responseTransferMs: entry && entry.responseEnd > 0 && entry.responseStart > 0 ? entry.responseEnd - entry.responseStart : null,
+    };
+  }
   return includeMetadata ? { ...body, _httpStatus: response.status, _idempotentReplay: response.headers.get('Idempotent-Replay') === 'true' } : body;
 }
 
 export const api = {
   health: () => request('/health'),
   modelStatus: () => request('/api/v1/ml/status'),
-  predictImage: (formData, options = {}) => request('/api/v1/ml/predict', { method: 'POST', body: formData, ...options }),
+  predictImage: (formData, options = {}) => {
+    const { includeAnnotatedImage = true, ...requestOptions } = options;
+    const query = includeAnnotatedImage ? '' : '?include_annotated_image=false';
+    return request(`/api/v1/ml/predict${query}`, { method: 'POST', includeTimings: true, body: formData, ...requestOptions });
+  },
   createReport: (report, options = {}) => request('/api/v1/reports', {
     method: 'POST',
     includeMetadata: true,

@@ -4,6 +4,7 @@ import base64
 import math
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 from typing import Any
 
 import cv2
@@ -109,16 +110,30 @@ class RoadDamageModel:
         )
 
     def predict(self, image: np.ndarray) -> InferenceResponse:
+        response, _ = self.predict_with_timings(image)
+        return response
+
+    def predict_with_timings(
+        self,
+        image: np.ndarray,
+        *,
+        include_annotated_image: bool = True,
+    ) -> tuple[InferenceResponse, dict[str, float]]:
         if self.model is None:
             raise ModelUnavailableError("The segmentation model is unavailable.")
         if not self._inference_lock.acquire(blocking=False):
             raise InferenceBusyError("The image checker is busy.")
         try:
-            return self._predict_unlocked(image)
+            return self._predict_unlocked(image, include_annotated_image=include_annotated_image)
         finally:
             self._inference_lock.release()
 
-    def _predict_unlocked(self, image: np.ndarray) -> InferenceResponse:
+    def _predict_unlocked(
+        self,
+        image: np.ndarray,
+        *,
+        include_annotated_image: bool = True,
+    ) -> tuple[InferenceResponse, dict[str, float]]:
         try:
             # retina_masks returns masks at source-image dimensions, making the
             # pixel-area fraction comparable to the actual input image.
@@ -128,6 +143,7 @@ class RoadDamageModel:
                 settings.pothole_confidence_threshold,
                 settings.crack_confidence_threshold,
             )
+            inference_started = perf_counter()
             result = self.model.predict(
                 source=image,
                 verbose=False,
@@ -136,6 +152,8 @@ class RoadDamageModel:
                 iou=settings.nms_iou_threshold,
                 agnostic_nms=False,
             )[0]
+            inference_ms = (perf_counter() - inference_started) * 1000
+            postprocess_started = perf_counter()
             detections: list[Detection] = []
             boxes = result.boxes
             polygons = result.masks.xy if result.masks is not None else []
@@ -192,15 +210,34 @@ class RoadDamageModel:
                     )
                 )
 
-            annotated = result[accepted_indices].plot() if accepted_indices else image.copy()
-            success, encoded = cv2.imencode(".png", annotated)
-            if not success:
-                raise ImageInferenceError("Could not encode the annotated image.")
-            return InferenceResponse(
+            postprocess_ms = (perf_counter() - postprocess_started) * 1000
+            timings = {
+                "inference_ms": inference_ms,
+                "postprocess_ms": postprocess_ms,
+                "annotation_ms": 0.0,
+                "png_encode_ms": 0.0,
+                "base64_encode_ms": 0.0,
+            }
+            annotated_data = ""
+            if include_annotated_image:
+                annotation_started = perf_counter()
+                annotated = result[accepted_indices].plot() if accepted_indices else image.copy()
+                timings["annotation_ms"] = (perf_counter() - annotation_started) * 1000
+                encode_started = perf_counter()
+                success, encoded = cv2.imencode(".png", annotated)
+                timings["png_encode_ms"] = (perf_counter() - encode_started) * 1000
+                if not success:
+                    raise ImageInferenceError("Could not encode the annotated image.")
+                base64_started = perf_counter()
+                annotated_data = base64.b64encode(encoded).decode("ascii")
+                timings["base64_encode_ms"] = (perf_counter() - base64_started) * 1000
+
+            response = InferenceResponse(
                 detection_count=len(detections),
                 detections=detections,
-                annotated_image=AnnotatedImage(data=base64.b64encode(encoded).decode("ascii")),
+                annotated_image=AnnotatedImage(data=annotated_data),
             )
+            return response, timings
         except ImageInferenceError:
             raise
         except Exception as exc:
