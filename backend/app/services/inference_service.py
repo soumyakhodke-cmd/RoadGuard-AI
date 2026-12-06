@@ -1,6 +1,7 @@
 """Load and run the configured local YOLOv8 segmentation model."""
 
 import base64
+import math
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -19,6 +20,25 @@ from app.schemas.inference import (
 
 
 CLASS_NAMES = {0: "pothole", 1: "crack"}
+
+
+def valid_segmentation_polygon(points: Any, width: int, height: int) -> list[list[float]] | None:
+    """Normalize a non-degenerate polygon whose vertices fit the source frame."""
+    try:
+        polygon = np.asarray(points, dtype=np.float64)
+    except (TypeError, ValueError):
+        return None
+    if polygon.ndim != 2 or polygon.shape[0] < 3 or polygon.shape[1] != 2:
+        return None
+    if not np.isfinite(polygon).all():
+        return None
+    if (polygon[:, 0] < 0).any() or (polygon[:, 0] > width).any():
+        return None
+    if (polygon[:, 1] < 0).any() or (polygon[:, 1] > height).any():
+        return None
+    if cv2.contourArea(polygon.astype(np.float32)) <= 0:
+        return None
+    return polygon.tolist()
 
 
 def estimate_severity(mask_area_ratio: float) -> str:
@@ -102,32 +122,64 @@ class RoadDamageModel:
         try:
             # retina_masks returns masks at source-image dimensions, making the
             # pixel-area fraction comparable to the actual input image.
-            result = self.model.predict(source=image, verbose=False, retina_masks=True)[0]
+            # Keep Ultralytics' class-aware NMS explicit. The lower class
+            # threshold is used for model output; each class is filtered below.
+            confidence_floor = min(
+                settings.pothole_confidence_threshold,
+                settings.crack_confidence_threshold,
+            )
+            result = self.model.predict(
+                source=image,
+                verbose=False,
+                retina_masks=True,
+                conf=confidence_floor,
+                iou=settings.nms_iou_threshold,
+                agnostic_nms=False,
+            )[0]
             detections: list[Detection] = []
             boxes = result.boxes
             polygons = result.masks.xy if result.masks is not None else []
             masks = result.masks.data if result.masks is not None else None
+            accepted_indices: list[int] = []
+            height, width = image.shape[:2]
             for index, box in enumerate(boxes):
                 class_id = int(box.cls.item())
                 if class_id not in CLASS_NAMES:
-                    raise ImageInferenceError(f"Model returned unsupported class ID {class_id}.")
+                    continue
+                confidence = float(box.conf.item())
+                threshold = (
+                    settings.pothole_confidence_threshold
+                    if class_id == 0
+                    else settings.crack_confidence_threshold
+                )
+                if not math.isfinite(confidence) or confidence < threshold:
+                    continue
                 coordinates = box.xyxy[0].detach().cpu().tolist()
-                if index >= len(polygons):
-                    raise ImageInferenceError("Segmentation mask was not returned for a detection.")
-                polygon = [[float(x), float(y)] for x, y in polygons[index].tolist()]
-                if len(polygon) < 3:
-                    raise ImageInferenceError("Segmentation polygon contains fewer than three vertices.")
-                if masks is None:
-                    raise ImageInferenceError("Segmentation mask data was not returned for a detection.")
+                if len(coordinates) != 4 or not all(math.isfinite(float(value)) for value in coordinates):
+                    continue
+                x1, y1, x2, y2 = (float(value) for value in coordinates)
+                if x1 < 0 or y1 < 0 or x2 > width or y2 > height or x2 <= x1 or y2 <= y1:
+                    continue
+                if index >= len(polygons) or masks is None or index >= len(masks):
+                    continue
+                polygon = valid_segmentation_polygon(polygons[index], width, height)
+                if polygon is None:
+                    continue
                 mask = masks[index]
                 if tuple(mask.shape[-2:]) != tuple(image.shape[:2]):
-                    raise ImageInferenceError("Segmentation mask dimensions do not match the source image.")
+                    continue
                 mask_area_ratio = calculate_mask_area_ratio(mask)
+                if (
+                    not math.isfinite(mask_area_ratio)
+                    or mask_area_ratio < settings.min_segmentation_area_ratio
+                ):
+                    continue
+                accepted_indices.append(index)
                 detections.append(
                     Detection(
                         class_id=class_id,
                         class_name=CLASS_NAMES[class_id],
-                        confidence=float(box.conf.item()),
+                        confidence=confidence,
                         severity=estimate_severity(mask_area_ratio),
                         mask_area_ratio=mask_area_ratio,
                         bounding_box=DetectionBox(
@@ -140,7 +192,7 @@ class RoadDamageModel:
                     )
                 )
 
-            annotated = result.plot()
+            annotated = result[accepted_indices].plot() if accepted_indices else image.copy()
             success, encoded = cv2.imencode(".png", annotated)
             if not success:
                 raise ImageInferenceError("Could not encode the annotated image.")

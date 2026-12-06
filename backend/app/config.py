@@ -25,6 +25,10 @@ class Settings:
         ).expanduser().resolve()
         self.max_image_bytes = int(os.getenv("ROADGUARD_MAX_IMAGE_BYTES", str(10 * 1024 * 1024)))
         self.max_image_pixels = int(os.getenv("ROADGUARD_MAX_IMAGE_PIXELS", "25000000"))
+        self.pothole_confidence_threshold = self._fraction("ROADGUARD_POTHOLE_CONFIDENCE_THRESHOLD", 0.40)
+        self.crack_confidence_threshold = self._fraction("ROADGUARD_CRACK_CONFIDENCE_THRESHOLD", 0.40)
+        self.min_segmentation_area_ratio = self._fraction("ROADGUARD_MIN_SEGMENTATION_AREA_RATIO", 0.0001)
+        self.nms_iou_threshold = self._fraction("ROADGUARD_NMS_IOU_THRESHOLD", 0.70)
         self.report_image_dir = Path(
             os.getenv("ROADGUARD_REPORT_IMAGE_DIR", str(Path(__file__).resolve().parents[1] / "data" / "reports"))
         ).expanduser().resolve()
@@ -44,6 +48,13 @@ class Settings:
         self.auto_report_gps_max_age_seconds = 30
         self.auto_report_detection_max_age_seconds = 120
         self.recent_window_hours = int(os.getenv("ROADGUARD_RECENT_WINDOW_HOURS", "24"))
+
+    @staticmethod
+    def _fraction(name: str, default: float) -> float:
+        value = float(os.getenv(name, str(default)))
+        if not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1")
+        return value
 
 
 settings = Settings()

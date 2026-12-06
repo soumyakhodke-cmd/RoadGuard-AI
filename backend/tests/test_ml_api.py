@@ -46,30 +46,46 @@ class CoordinateRow:
 
 
 class StubBox:
-    cls = Value(0)
-    conf = Value(0.91)
-    xyxy = Coordinates([[2.0, 3.0, 20.0, 18.0]])
+    def __init__(self, class_id=0, confidence=0.91, coordinates=None):
+        self.cls = Value(class_id)
+        self.conf = Value(confidence)
+        self.xyxy = Coordinates([coordinates or [2.0, 3.0, 20.0, 18.0]])
 
 
 class StubMasks:
-    xy = [np.array([[2.0, 4.0], [10.0, 3.0], [18.0, 17.0]])]
-
-    def __init__(self):
-        self.data = np.zeros((1, 24, 32), dtype=np.uint8)
-        self.data[0, :6, :8] = 1  # 48 foreground pixels out of a 24 x 32 image mask.
+    def __init__(self, polygons=None, data=None):
+        self.xy = polygons or [np.array([[2.0, 4.0], [10.0, 3.0], [18.0, 17.0]])]
+        self.data = data if data is not None else np.pad(
+            np.ones((1, 6, 8), dtype=np.uint8), ((0, 0), (0, 18), (0, 24))
+        )
 
 
 class StubResult:
-    boxes = [StubBox()]
-    masks = StubMasks()
+    def __init__(self, boxes=None, masks=None):
+        self.boxes = boxes if boxes is not None else [StubBox()]
+        self.masks = masks if masks is not None else StubMasks()
+
+    def __getitem__(self, indices):
+        return StubResult(
+            [self.boxes[index] for index in indices],
+            StubMasks(
+                [self.masks.xy[index] for index in indices],
+                self.masks.data[indices],
+            ),
+        )
 
     def plot(self):
-        return np.zeros((24, 32, 3), dtype=np.uint8)
+        return np.full((24, 32, 3), (5, 6, 7), dtype=np.uint8)
 
 
 class StubPredictor:
+    def __init__(self, result=None):
+        self.result = result or StubResult()
+        self.options = None
+
     def predict(self, **_kwargs):
-        return [StubResult()]
+        self.options = _kwargs
+        return [self.result]
 
 
 class BrokenPredictor:
@@ -78,7 +94,8 @@ class BrokenPredictor:
 
 
 def test_valid_image_inference_response_contains_real_pipeline_fields(client):
-    client.app.state.model_service.model = StubPredictor()
+    predictor = StubPredictor()
+    client.app.state.model_service.model = predictor
     response = client.post(
         "/api/v1/ml/predict",
         files={"image": ("road.png", png_bytes(), "image/png")},
@@ -98,6 +115,68 @@ def test_valid_image_inference_response_contains_real_pipeline_fields(client):
     }
     assert body["annotated_image"]["media_type"] == "image/png"
     assert body["annotated_image"]["data"]
+    assert predictor.options["conf"] == 0.4
+    assert predictor.options["iou"] == 0.7
+    assert predictor.options["agnostic_nms"] is False
+    assert predictor.options["retina_masks"] is True
+
+
+def test_class_aware_thresholds_and_class_mapping(client):
+    masks = StubMasks(
+        polygons=[
+            np.array([[2.0, 4.0], [10.0, 3.0], [18.0, 17.0]]),
+            np.array([[3.0, 4.0], [11.0, 3.0], [19.0, 17.0]]),
+        ],
+        data=np.stack([StubMasks().data[0], StubMasks().data[0]]),
+    )
+    predictor = StubPredictor(StubResult([StubBox(0, 0.39), StubBox(1, 0.41)], masks))
+    client.app.state.model_service.model = predictor
+    response = client.post("/api/v1/ml/predict", files={"image": ("road.png", png_bytes(), "image/png")})
+
+    assert response.status_code == 200
+    detections = response.json()["detections"]
+    assert [(item["class_id"], item["class_name"]) for item in detections] == [(1, "crack")]
+
+
+def test_invalid_polygon_and_tiny_mask_are_filtered(client):
+    masks = StubMasks(
+        polygons=[np.array([[1.0, 1.0], [2.0, 2.0]]), np.array([[2.0, 4.0], [10.0, 3.0], [18.0, 17.0]])],
+        data=np.stack([StubMasks().data[0], np.zeros((24, 32), dtype=np.uint8)]),
+    )
+    client.app.state.model_service.model = StubPredictor(
+        StubResult([StubBox(), StubBox(1, 0.9)], masks)
+    )
+    response = client.post("/api/v1/ml/predict", files={"image": ("road.png", png_bytes(), "image/png")})
+
+    assert response.status_code == 200
+    assert response.json()["detection_count"] == 0
+    annotated = cv2.imdecode(
+        np.frombuffer(__import__("base64").b64decode(response.json()["annotated_image"]["data"]), dtype=np.uint8),
+        cv2.IMREAD_COLOR,
+    )
+    assert annotated.mean() > 80  # no invalid model annotation was drawn over the uploaded source image.
+
+
+def test_multiple_class_masks_are_preserved_in_annotation(client):
+    masks = StubMasks(
+        polygons=[
+            np.array([[2.0, 4.0], [10.0, 3.0], [18.0, 17.0]]),
+            np.array([[3.0, 4.0], [11.0, 3.0], [19.0, 17.0]]),
+        ],
+        data=np.stack([StubMasks().data[0], StubMasks().data[0]]),
+    )
+    client.app.state.model_service.model = StubPredictor(
+        StubResult([StubBox(0, 0.81), StubBox(1, 0.84)], masks)
+    )
+    response = client.post("/api/v1/ml/predict", files={"image": ("road.png", png_bytes(), "image/png")})
+
+    assert response.status_code == 200
+    assert [item["class_name"] for item in response.json()["detections"]] == ["pothole", "crack"]
+    assert all(len(item["segmentation_polygon"]) == 3 for item in response.json()["detections"])
+    assert cv2.imdecode(
+        np.frombuffer(__import__("base64").b64decode(response.json()["annotated_image"]["data"]), dtype=np.uint8),
+        cv2.IMREAD_COLOR,
+    )[0, 0].tolist() == [5, 6, 7]
 
 
 def test_invalid_image_uploads_are_rejected(client):
