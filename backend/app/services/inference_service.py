@@ -1,6 +1,8 @@
 """Load and run the configured local YOLOv8 segmentation model."""
 
 import base64
+import json
+import logging
 import math
 from pathlib import Path
 from threading import Lock
@@ -21,6 +23,7 @@ from app.schemas.inference import (
 
 
 CLASS_NAMES = {0: "pothole", 1: "crack"}
+logger = logging.getLogger(__name__)
 
 
 def valid_segmentation_polygon(points: Any, width: int, height: int) -> list[list[float]] | None:
@@ -159,40 +162,81 @@ class RoadDamageModel:
             polygons = result.masks.xy if result.masks is not None else []
             masks = result.masks.data if result.masks is not None else None
             accepted_indices: list[int] = []
+            diagnostic_entries: list[dict[str, Any]] = []
+            diagnostics_enabled = settings.inference_diagnostics_enabled
             height, width = image.shape[:2]
             for index, box in enumerate(boxes):
                 class_id = int(box.cls.item())
-                if class_id not in CLASS_NAMES:
-                    continue
                 confidence = float(box.conf.item())
+                diagnostic_entry: dict[str, Any] | None = None
+                if diagnostics_enabled:
+                    diagnostic_entry = {
+                        "class_id": class_id,
+                        "class_name": CLASS_NAMES.get(class_id, "unknown"),
+                        "confidence": confidence if math.isfinite(confidence) else None,
+                        "mask_area_ratio": None,
+                        "filter_reason": None,
+                    }
+                    if masks is not None and index < len(masks):
+                        candidate_mask = masks[index]
+                        if tuple(candidate_mask.shape[-2:]) == tuple(image.shape[:2]):
+                            candidate_area_ratio = calculate_mask_area_ratio(candidate_mask)
+                            diagnostic_entry["mask_area_ratio"] = (
+                                candidate_area_ratio if math.isfinite(candidate_area_ratio) else None
+                            )
+                    diagnostic_entries.append(diagnostic_entry)
+                if class_id not in CLASS_NAMES:
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "unsupported_class"
+                    continue
                 threshold = (
                     settings.pothole_confidence_threshold
                     if class_id == 0
                     else settings.crack_confidence_threshold
                 )
                 if not math.isfinite(confidence) or confidence < threshold:
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "invalid_confidence" if not math.isfinite(confidence) else "below_class_confidence_threshold"
                     continue
                 coordinates = box.xyxy[0].detach().cpu().tolist()
                 if len(coordinates) != 4 or not all(math.isfinite(float(value)) for value in coordinates):
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "invalid_bounding_box"
                     continue
                 x1, y1, x2, y2 = (float(value) for value in coordinates)
                 if x1 < 0 or y1 < 0 or x2 > width or y2 > height or x2 <= x1 or y2 <= y1:
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "bounding_box_outside_image"
                     continue
                 if index >= len(polygons) or masks is None or index >= len(masks):
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "segmentation_mask_missing"
                     continue
                 polygon = valid_segmentation_polygon(polygons[index], width, height)
                 if polygon is None:
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "invalid_segmentation_polygon"
                     continue
                 mask = masks[index]
                 if tuple(mask.shape[-2:]) != tuple(image.shape[:2]):
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "segmentation_mask_dimensions_mismatch"
                     continue
-                mask_area_ratio = calculate_mask_area_ratio(mask)
+                mask_area_ratio = (
+                    diagnostic_entry["mask_area_ratio"]
+                    if diagnostic_entry is not None
+                    else calculate_mask_area_ratio(mask)
+                )
                 if (
                     not math.isfinite(mask_area_ratio)
                     or mask_area_ratio < settings.min_segmentation_area_ratio
                 ):
+                    if diagnostic_entry is not None:
+                        diagnostic_entry["filter_reason"] = "below_minimum_mask_area"
                     continue
                 accepted_indices.append(index)
+                if diagnostic_entry is not None:
+                    diagnostic_entry["filter_reason"] = "returned"
                 detections.append(
                     Detection(
                         class_id=class_id,
@@ -208,6 +252,23 @@ class RoadDamageModel:
                         ),
                         segmentation_polygon=polygon,
                     )
+                )
+
+            if diagnostics_enabled:
+                by_class: dict[str, list[dict[str, Any]]] = {name: [] for name in CLASS_NAMES.values()}
+                for entry in diagnostic_entries:
+                    by_class.setdefault(entry["class_name"], []).append(entry)
+                logger.info(
+                    "roadguard_inference_diagnostics=%s",
+                    json.dumps(
+                        {
+                            "model_detection_count": len(boxes),
+                            "backend_returned_count": len(detections),
+                            "classes": by_class,
+                        },
+                        allow_nan=False,
+                        separators=(",", ":"),
+                    ),
                 )
 
             postprocess_ms = (perf_counter() - postprocess_started) * 1000

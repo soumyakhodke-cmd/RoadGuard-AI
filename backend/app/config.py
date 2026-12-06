@@ -28,6 +28,7 @@ class Settings:
         self.pothole_confidence_threshold = self._fraction("ROADGUARD_POTHOLE_CONFIDENCE_THRESHOLD", 0.40)
         self.crack_confidence_threshold = self._fraction("ROADGUARD_CRACK_CONFIDENCE_THRESHOLD", 0.40)
         self.min_segmentation_area_ratio = self._fraction("ROADGUARD_MIN_SEGMENTATION_AREA_RATIO", 0.0001)
+        self.inference_diagnostics_enabled = os.getenv("ROADGUARD_INFERENCE_DIAGNOSTICS", "false").lower() in {"1", "true", "yes", "on"}
         self.nms_iou_threshold = self._fraction("ROADGUARD_NMS_IOU_THRESHOLD", 0.70)
         self.report_image_dir = Path(
             os.getenv("ROADGUARD_REPORT_IMAGE_DIR", str(Path(__file__).resolve().parents[1] / "data" / "reports"))

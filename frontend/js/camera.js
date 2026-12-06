@@ -31,7 +31,14 @@ let previewFrameCount = 0;
 let previewWindowStart = 0;
 let annotationJobInFlight = false;
 const annotationJobs = new Set();
-const CONFIRMATION_MIN_CONFIDENCE = 0.65;
+function configuredConfidence(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : fallback;
+}
+const CONFIRMATION_MIN_CONFIDENCE = {
+  pothole: configuredConfidence(window.ROADGUARD_POTHOLE_CONFIRMATION_CONFIDENCE, 0.65),
+  crack: configuredConfidence(window.ROADGUARD_CRACK_CONFIRMATION_CONFIDENCE, 0.45),
+};
 const GPS_MAX_AGE_MS = 30_000;
 const GPS_MAX_ACCURACY_M = 50;
 const GPS_TIMEOUT_MS = Math.max(5000, Number(window.ROADGUARD_GPS_TIMEOUT_MS) || 20_000);
@@ -48,7 +55,7 @@ const TRACK_COOLDOWN_MS = Math.max(1000, Number(window.ROADGUARD_DETECTION_COOLD
 const MAX_OVERLAY_AGE_MS = Math.max(500, TARGET_FRAME_INTERVAL_MS * 4);
 const detectionTracker = new StableDetectionTracker({
   requiredFrames: STABILITY_FRAMES,
-  minimumConfidence: CONFIRMATION_MIN_CONFIDENCE,
+  minimumConfidenceByClass: CONFIRMATION_MIN_CONFIDENCE,
   minimumBoxIoU: DETECTION_MIN_IOU,
   allowedMisses: 0,
   cooldownMs: TRACK_COOLDOWN_MS,
@@ -469,6 +476,21 @@ async function createLiveAnnotatedImage(frameBlob, detections, frameSize, run) {
 
 function handleStableDetections(detections, frameBlob, frameSize, capturedAt, run) {
   const stableTracks = detectionTracker.observe(detections);
+  if (window.ROADGUARD_DIAGNOSTICS) {
+    console.debug('RoadGuard live confirmation diagnostics', detections.map((detection) => {
+      const eligibility = detectionTracker.statusFor(detection);
+      return {
+        class_name: detection.class_name,
+        confidence: detection.confidence,
+        confirmation_threshold: eligibility.confidenceThreshold,
+        confidence_eligible: eligibility.confidenceEligible,
+        consecutive_frames: eligibility.consecutiveFrames,
+        required_frames: eligibility.requiredFrames,
+        stable: eligibility.stable,
+        report_confirmation_eligible: eligibility.eligible,
+      };
+    }));
+  }
   const readyTracks = [];
   for (const track of stableTracks) {
     if (!track.countedStable) {
@@ -603,6 +625,7 @@ function showDetections(result, timing = {}, capturedAt = new Date().toISOString
     detection.class_name,
     detection.confidence.toFixed(2),
     detection.severity,
+    liveFrame ? JSON.stringify(detectionTracker.statusFor(detection)) : '',
     Math.round(detection.bounding_box.x1 / 16),
     Math.round(detection.bounding_box.y1 / 16),
     Math.round(detection.bounding_box.x2 / 16),
@@ -619,6 +642,17 @@ function showDetections(result, timing = {}, capturedAt = new Date().toISOString
       severity.textContent = `${detection.severity} · ${areaPercent}% of image`;
       severity.className = `detection-severity ${(detection.severity || '').toLowerCase()}`;
       item.append(name, confidence, severity);
+      if (liveFrame) {
+        const eligibility = detectionTracker.statusFor(detection);
+        const confirmation = document.createElement('span');
+        confirmation.className = `detection-confirmation-status${eligibility.eligible ? ' eligible' : ''}`;
+        confirmation.textContent = eligibility.eligible
+          ? 'Eligible for report confirmation'
+          : !eligibility.confidenceEligible
+            ? `Below ${Math.round(eligibility.confidenceThreshold * 100)}% confirmation threshold`
+            : `Stability ${eligibility.consecutiveFrames}/${eligibility.requiredFrames}`;
+        item.append(confirmation);
+      }
       if (!liveFrame) {
         const reportButton = document.createElement('button');
         reportButton.type = 'button'; reportButton.className = 'button button-secondary report-detection-button';

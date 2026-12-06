@@ -4,12 +4,15 @@ The deterministic predictor below is test-only. Production code always calls the
 YOLO model loaded from backend/app/ml/best.pt and never fabricates detections.
 """
 
+import logging
+
 import cv2
 import numpy as np
+from app.config import settings
 
 
-def png_bytes() -> bytes:
-    image = np.full((24, 32, 3), (90, 100, 110), dtype=np.uint8)
+def png_bytes(width=32, height=24) -> bytes:
+    image = np.full((height, width, 3), (90, 100, 110), dtype=np.uint8)
     success, encoded = cv2.imencode(".png", image)
     assert success
     return encoded.tobytes()
@@ -161,6 +164,56 @@ def test_class_aware_thresholds_and_class_mapping(client):
     assert response.status_code == 200
     detections = response.json()["detections"]
     assert [(item["class_id"], item["class_name"]) for item in detections] == [(1, "crack")]
+
+
+def test_crack_below_backend_confidence_threshold_is_not_returned(client):
+    client.app.state.model_service.model = StubPredictor(
+        StubResult([StubBox(1, 0.39)])
+    )
+    response = client.post("/api/v1/ml/predict", files={"image": ("road.png", png_bytes(), "image/png")})
+
+    assert response.status_code == 200
+    assert response.json()["detection_count"] == 0
+    assert response.json()["detections"] == []
+
+
+def test_small_crack_mask_below_noise_floor_is_filtered_and_logged(client, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "inference_diagnostics_enabled", True)
+    caplog.set_level(logging.INFO, logger="app.services.inference_service")
+    mask = np.zeros((1, 480, 640), dtype=np.uint8)
+    mask[0, 10:12, 10:20] = 1  # 20 pixels, below the configured 0.0001 ratio (~31 pixels).
+    polygon = np.array([[10.0, 10.0], [19.0, 10.0], [19.0, 11.0], [10.0, 11.0]])
+    predictor = StubPredictor(StubResult([StubBox(1, 0.50)], StubMasks([polygon], mask)))
+    client.app.state.model_service.model = predictor
+
+    response = client.post(
+        "/api/v1/ml/predict",
+        files={"image": ("road.png", png_bytes(640, 480), "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["detections"] == []
+    assert '"class_name":"crack"' in caplog.text
+    assert '"filter_reason":"below_minimum_mask_area"' in caplog.text
+    assert '"mask_area_ratio":6.510416666666667e-05' in caplog.text
+
+
+def test_small_crack_mask_above_noise_floor_is_preserved(client):
+    mask = np.zeros((1, 480, 640), dtype=np.uint8)
+    mask[0, 10:12, 10:30] = 1  # 40 pixels, above the configured ratio floor.
+    polygon = np.array([[10.0, 10.0], [29.0, 10.0], [29.0, 11.0], [10.0, 11.0]])
+    client.app.state.model_service.model = StubPredictor(
+        StubResult([StubBox(1, 0.50)], StubMasks([polygon], mask))
+    )
+
+    response = client.post(
+        "/api/v1/ml/predict",
+        files={"image": ("road.png", png_bytes(640, 480), "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["detection_count"] == 1
+    assert response.json()["detections"][0]["class_name"] == "crack"
 
 
 def test_invalid_polygon_and_tiny_mask_are_filtered(client):

@@ -79,6 +79,38 @@ def test_confirmed_camera_report_stores_fresh_gps_fields(client) -> None:
     assert report["segmentation_polygon"] == [[2.0, 2.0], [20.0, 2.0], [20.0, 18.0], [2.0, 18.0]]
 
 
+def test_confirmed_crack_report_accepts_actual_confidence_mask_gps_and_image(client) -> None:
+    image = np.zeros((8, 8, 3), dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    response = client.post(
+        "/api/v1/reports",
+        json=confirmed_camera_report(
+            damage_type="Crack",
+            confidence=0.50,
+            annotated_image_data=base64.b64encode(encoded).decode("ascii"),
+            annotated_image_media_type="image/png",
+        ),
+    )
+
+    assert response.status_code == 201
+    report = response.json()
+    assert report["damage_type"] == "Crack"
+    assert report["confidence"] == 0.50
+    assert report["latitude"] == 19.076
+    assert report["longitude"] == 72.877
+    assert report["segmentation_polygon"] == [[2.0, 2.0], [20.0, 2.0], [20.0, 18.0], [2.0, 18.0]]
+    saved_path = settings.report_image_dir / f"{report['id']}.png"
+    try:
+        assert saved_path.is_file()
+    finally:
+        saved_path.unlink(missing_ok=True)
+        try:
+            settings.report_image_dir.rmdir()
+        except OSError:
+            pass
+
+
 def test_confirmed_camera_report_rejects_missing_or_bad_gps(client) -> None:
     missing = confirmed_camera_report(latitude=None, longitude=None)
     unpaired = confirmed_camera_report(latitude=None)

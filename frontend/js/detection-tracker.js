@@ -12,8 +12,9 @@ function boxIoU(first, second) {
 
 /** Tracks actual segmentation results across successive processed frames. */
 export class StableDetectionTracker {
-  constructor({ requiredFrames = 3, minimumConfidence = 0.65, minimumBoxIoU = 0.25, allowedMisses = 0, cooldownMs = 60_000 } = {}) {
+  constructor({ requiredFrames = 3, minimumConfidence = 0.65, minimumConfidenceByClass = null, minimumBoxIoU = 0.25, allowedMisses = 0, cooldownMs = 60_000 } = {}) {
     this.requiredFrames = requiredFrames;
+    this.minimumConfidenceByClass = minimumConfidenceByClass || { pothole: minimumConfidence, crack: minimumConfidence };
     this.minimumConfidence = minimumConfidence;
     this.minimumBoxIoU = minimumBoxIoU;
     this.allowedMisses = allowedMisses;
@@ -38,13 +39,37 @@ export class StableDetectionTracker {
     });
   }
 
+  statusFor(detection) {
+    const threshold = this.minimumConfidenceByClass[detection.class_name] ?? this.minimumConfidence;
+    let matched = null;
+    let bestOverlap = this.minimumBoxIoU;
+    for (const track of this.tracks) {
+      if (track.detection.class_name !== detection.class_name) continue;
+      const overlap = boxIoU(track.detection.bounding_box, detection.bounding_box);
+      if (overlap >= bestOverlap) { matched = track; bestOverlap = overlap; }
+    }
+    const confidenceEligible = Number.isFinite(detection.confidence) && detection.confidence >= threshold;
+    const consecutiveFrames = confidenceEligible && matched ? matched.frames : 0;
+    const stable = consecutiveFrames >= this.requiredFrames;
+    return {
+      confidenceEligible,
+      stable,
+      eligible: confidenceEligible && stable,
+      confidenceThreshold: threshold,
+      consecutiveFrames,
+      requiredFrames: this.requiredFrames,
+    };
+  }
+
   observe(detections, now = Date.now()) {
     this.cooldowns = this.cooldowns.filter((item) => item.expiresAt > now);
     for (const track of this.tracks) track.missedFrames += 1;
     const used = new Set();
     for (const detection of detections) {
+      const confidenceThreshold = this.minimumConfidenceByClass[detection.class_name] ?? this.minimumConfidence;
       if (!['pothole', 'crack'].includes(detection.class_name)
-        || detection.confidence < this.minimumConfidence
+        || !Number.isFinite(detection.confidence)
+        || detection.confidence < confidenceThreshold
         || !Array.isArray(detection.segmentation_polygon)
         || detection.segmentation_polygon.length < 3) continue;
 

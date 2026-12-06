@@ -83,6 +83,8 @@
 .detection-list li strong { grid-column: 1; grid-row: 1; color: #e5eef8; font-size: 11px; font-weight: 680; text-transform: capitalize; }
 .detection-list li>span:not(.detection-severity) { grid-column: 2; grid-row: 1; color: #b4c4d6; white-space: nowrap; }
 .detection-list li .detection-severity { grid-column: 1; grid-row: 2; font-size: 8px; }
+.detection-list li>span.detection-confirmation-status { grid-column: 1 / -1; grid-row: 3; color: #c0aee8; font-size: 8px; line-height: 1.4; text-align: left; white-space: normal; }
+.detection-list li .detection-confirmation-status.eligible { color: #6bd8ae; }
 .detection-severity.minor { color: #6bd8ae; }
 .detection-severity.moderate { color: #f0c46d; }
 .detection-severity.severe { color: #ff9298; }

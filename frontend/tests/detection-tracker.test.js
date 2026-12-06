@@ -14,6 +14,10 @@ function sampleDetection(overrides = {}) {
   };
 }
 
+function crackDetection(overrides = {}) {
+  return sampleDetection({ class_name: 'crack', ...overrides });
+}
+
 test('a high-confidence segmented issue must remain stable across three frames', () => {
   const tracker = new StableDetectionTracker({ requiredFrames: 3 });
   assert.equal(tracker.observe([sampleDetection()]).length, 0);
@@ -23,6 +27,58 @@ test('a high-confidence segmented issue must remain stable across three frames',
   assert.equal(stable[0].frames, 3);
   tracker.markHandled(stable[0]);
   assert.equal(tracker.observe([sampleDetection()]).length, 0);
+});
+
+test('a 50% crack becomes confirmation eligible after three consecutive matching frames', () => {
+  const tracker = new StableDetectionTracker({
+    requiredFrames: 3,
+    minimumConfidenceByClass: { pothole: 0.65, crack: 0.45 },
+  });
+  const crack = crackDetection({ confidence: 0.5 });
+  assert.equal(tracker.observe([crack]).length, 0);
+  assert.equal(tracker.statusFor(crack).eligible, false);
+  assert.equal(tracker.observe([crackDetection({ confidence: 0.5 })]).length, 0);
+  const stable = tracker.observe([crackDetection({ confidence: 0.5 })]);
+  assert.equal(stable.length, 1);
+  assert.equal(stable[0].frames, 3);
+  assert.equal(tracker.statusFor(stable[0].detection).eligible, true);
+});
+
+test('cracks below 45% do not start a confirmation track', () => {
+  const tracker = new StableDetectionTracker({ minimumConfidenceByClass: { pothole: 0.65, crack: 0.45 } });
+  const crack = crackDetection({ confidence: 0.449 });
+  assert.equal(tracker.observe([crack]).length, 0);
+  assert.equal(tracker.statusFor(crack).confidenceEligible, false);
+  assert.equal(tracker.tracks.length, 0);
+});
+
+test('pothole confirmation retains its separate 65% threshold', () => {
+  const tracker = new StableDetectionTracker({ minimumConfidenceByClass: { pothole: 0.65, crack: 0.45 } });
+  const atSixty = sampleDetection({ confidence: 0.6 });
+  assert.equal(tracker.observe([atSixty]).length, 0);
+  assert.equal(tracker.statusFor(atSixty).confidenceEligible, false);
+  const atSeventy = sampleDetection({ confidence: 0.7 });
+  tracker.observe([atSeventy]);
+  tracker.observe([atSeventy]);
+  assert.equal(tracker.observe([atSeventy]).length, 1);
+});
+
+test('mixed pothole and crack detections build independent stable tracks', () => {
+  const tracker = new StableDetectionTracker({ minimumConfidenceByClass: { pothole: 0.65, crack: 0.45 } });
+  const pothole = sampleDetection({ confidence: 0.7 });
+  const crack = crackDetection({ confidence: 0.5, bounding_box: { x1: 120, y1: 10, x2: 170, y2: 60 } });
+  tracker.observe([pothole, crack]);
+  tracker.observe([pothole, crack]);
+  const stable = tracker.observe([pothole, crack]);
+  assert.deepEqual(stable.map((track) => track.detection.class_name).sort(), ['crack', 'pothole']);
+});
+
+test('dismissing a crack suppresses the same overlapping issue during cooldown', () => {
+  const tracker = new StableDetectionTracker({ requiredFrames: 1, cooldownMs: 1000, minimumConfidenceByClass: { pothole: 0.65, crack: 0.45 } });
+  const track = tracker.observe([crackDetection({ confidence: 0.5 })], 10)[0];
+  tracker.markHandled(track, 10);
+  assert.equal(tracker.observe([crackDetection({ confidence: 0.5 })], 500).length, 0);
+  assert.equal(tracker.observe([crackDetection({ confidence: 0.5 })], 1011).length, 1);
 });
 
 test('low-confidence or non-segmented results are not eligible for confirmation', () => {
